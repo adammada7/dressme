@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+vectors/
+*.npy
+*.pt
+.DS_Store
