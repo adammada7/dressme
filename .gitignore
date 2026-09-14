@@ -7,3 +7,5 @@ vectors/
 *.npy
 *.pt
 .DS_Store
+index/
+resultats.html
