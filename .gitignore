@@ -9,3 +9,4 @@ vectors/
 .DS_Store
 index/
 resultats.html
+__pycache__/
