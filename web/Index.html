@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DressMe</title>
+<style>
+  :root { --fond:#fff; --texte:#111; --gris:#8a8a8e; --bord:#e5e5ea; --actif:#111; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    margin:0; font:16px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
+    background:var(--fond); color:var(--texte); padding-bottom:76px;
+  }
+  header { padding:20px 16px 12px; border-bottom:1px solid var(--bord); }
+  header h1 { margin:0; font-size:22px; letter-spacing:-.4px; }
+  main { padding:16px; }
+  .onglet { display:none; }
+  .onglet.visible { display:block; }
+
+  .zone {
+    border:2px dashed var(--bord); border-radius:14px; padding:36px 16px;
+    text-align:center; color:var(--gris); cursor:pointer;
+  }
+  .zone:active { background:#fafafa; }
+  input[type=file] { display:none; }
+
+  .champ { display:flex; gap:8px; }
+  .champ input {
+    flex:1; padding:13px 14px; font-size:16px;
+    border:1px solid var(--bord); border-radius:12px; outline:none;
+  }
+  .champ input:focus { border-color:var(--actif); }
+  .champ button {
+    padding:13px 20px; font-size:16px; border:0; border-radius:12px;
+    background:var(--actif); color:#fff;
+  }
+
+  #apercu { max-height:180px; border-radius:12px; margin:16px auto 0; display:block; }
+  .etat { color:var(--gris); font-size:14px; margin:18px 0 8px; }
+
+  .grille { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:8px; }
+  @media (min-width:560px) { .grille { grid-template-columns:repeat(4,1fr); } }
+  .carte { border:1px solid var(--bord); border-radius:12px; overflow:hidden; }
+  .carte img { width:100%; aspect-ratio:1; object-fit:contain; background:#fff; display:block; }
+  .carte .info { padding:8px; font-size:12px; }
+  .carte .cat { color:var(--gris); text-transform:uppercase; font-size:10px; letter-spacing:.4px; }
+  .carte .titre { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  nav {
+    position:fixed; bottom:0; left:0; right:0; display:flex;
+    background:#fff; border-top:1px solid var(--bord);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  nav button {
+    flex:1; border:0; background:none; padding:11px 4px 13px;
+    font-size:11px; color:var(--gris); display:flex; flex-direction:column; gap:3px; align-items:center;
+  }
+  nav button.actif { color:var(--actif); font-weight:600; }
+  nav .icone { font-size:20px; line-height:1; }
+</style>
+</head>
+<body>
+
+<header><h1>DressMe</h1></header>
+
+<main>
+  <section id="tab-photo" class="onglet visible">
+    <label class="zone" for="fichier">
+      Prendre une photo ou choisir une image
+    </label>
+    <input type="file" id="fichier" accept="image/*">
+    <img id="apercu" hidden>
+    <p class="etat" id="etat-photo"></p>
+    <div class="grille" id="res-photo"></div>
+  </section>
+
+  <section id="tab-texte" class="onglet">
+    <form class="champ" id="form-texte">
+      <input id="requete" placeholder="a black leather jacket" autocomplete="off">
+      <button type="submit">Chercher</button>
+    </form>
+    <p class="etat" id="etat-texte"></p>
+    <div class="grille" id="res-texte"></div>
+  </section>
+
+  <section id="tab-tenues" class="onglet">
+    <p class="etat">Composition de tenues — bientôt.</p>
+  </section>
+
+  <section id="tab-essayage" class="onglet">
+    <p class="etat">Essayage virtuel — bientôt.</p>
+  </section>
+</main>
+
+<nav>
+  <button data-cible="photo" class="actif"><span class="icone">◎</span>Photo</button>
+  <button data-cible="texte"><span class="icone">⌕</span>Recherche</button>
+  <button data-cible="tenues"><span class="icone">▦</span>Tenues</button>
+  <button data-cible="essayage"><span class="icone">☺</span>Essayage</button>
+</nav>
+
+<script>
+const API = "";   // même origine que la page
+
+// --- Onglets ---------------------------------------------------------
+document.querySelectorAll("nav button").forEach(bouton => {
+  bouton.onclick = () => {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("actif"));
+    document.querySelectorAll(".onglet").forEach(o => o.classList.remove("visible"));
+    bouton.classList.add("actif");
+    document.getElementById("tab-" + bouton.dataset.cible).classList.add("visible");
+  };
+});
+
+// --- Affichage des résultats ----------------------------------------
+function afficher(conteneur, resultats) {
+  conteneur.innerHTML = resultats.map(r => `
+    <div class="carte">
+      <img src="${API}${r.image}" loading="lazy" alt="">
+      <div class="info">
+        <div class="cat">${r.categorie} · ${r.score.toFixed(2)}</div>
+        <div class="titre">${r.titre || "&nbsp;"}</div>
+      </div>
+    </div>`).join("");
+}
+
+// --- Recherche par image --------------------------------------------
+const champFichier = document.getElementById("fichier");
+champFichier.onchange = async () => {
+  const fichier = champFichier.files[0];
+  if (!fichier) return;
+
+  const apercu = document.getElementById("apercu");
+  apercu.src = URL.createObjectURL(fichier);
+  apercu.hidden = false;
+
+  const etat = document.getElementById("etat-photo");
+  etat.textContent = "Recherche en cours…";
+  document.getElementById("res-photo").innerHTML = "";
+
+  const donnees = new FormData();
+  donnees.append("fichier", fichier);
+
+  try {
+    const reponse = await fetch(`${API}/search/image?n=12`, { method:"POST", body:donnees });
+    if (!reponse.ok) throw new Error(await reponse.text());
+    const data = await reponse.json();
+    etat.textContent = `${data.resultats.length} pièces similaires`;
+    afficher(document.getElementById("res-photo"), data.resultats);
+  } catch (erreur) {
+    etat.textContent = "Erreur : " + erreur.message;
+  }
+};
+
+// --- Recherche par texte ---------------------------------------------
+document.getElementById("form-texte").onsubmit = async evenement => {
+  evenement.preventDefault();
+  const q = document.getElementById("requete").value.trim();
+  if (q.length < 2) return;
+
+  const etat = document.getElementById("etat-texte");
+  etat.textContent = "Recherche en cours…";
+  document.getElementById("res-texte").innerHTML = "";
+
+  try {
+    const reponse = await fetch(`${API}/search/text?q=${encodeURIComponent(q)}&n=12`);
+    if (!reponse.ok) throw new Error(await reponse.text());
+    const data = await reponse.json();
+    etat.textContent = `${data.resultats.length} résultats pour « ${q} »`;
+    afficher(document.getElementById("res-texte"), data.resultats);
+  } catch (erreur) {
+    etat.textContent = "Erreur : " + erreur.message;
+  }
+};
+</script>
+</body>
+</html>

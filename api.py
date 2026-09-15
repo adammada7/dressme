@@ -1,5 +1,5 @@
 """API de recherche visuelle DressMe."""
-
+from fastapi.staticfiles import StaticFiles
 import io
 import os
 from contextlib import asynccontextmanager
@@ -101,3 +101,5 @@ def image_produit(item_id: str):
     if not chemin.is_file():
         raise HTTPException(404, "Image introuvable")
     return FileResponse(chemin, media_type="image/jpeg")
+
+app.mount("/", StaticFiles(directory="web", html=True), name="web")
