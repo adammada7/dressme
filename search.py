@@ -19,7 +19,7 @@ if len(sys.argv) < 2:
 requete = sys.argv[1]
 
 vecteurs = np.load("index/vecteurs.npy")
-chemins = json.loads(Path("index/chemins.json").read_text(encoding="utf-8"))
+etiquettes = json.loads(Path("index/etiquettes.json").read_text(encoding="utf-8"))
 
 model, _, preprocess = open_clip.create_model_and_transforms(MODELE)
 tokenizer = open_clip.get_tokenizer(MODELE)
@@ -39,9 +39,10 @@ scores = (v.numpy() @ vecteurs.T)[0]
 meilleurs = np.argsort(-scores)[:K]
 
 vignettes = "".join(
-    '<figure style="display:inline-block;margin:6px;text-align:center;font:12px sans-serif">'
-    f'<img src="{Path(chemins[i]).resolve().as_uri()}" height="160"><br>'
-    f'<figcaption>{scores[i]:.3f}<br>{Path(chemins[i]).parent.name}</figcaption>'
+    '<figure style="display:inline-block;margin:6px;text-align:center;font:12px sans-serif;width:170px">'
+    f'<img src="{Path(etiquettes[i]["chemin"]).resolve().as_uri()}" height="160"><br>'
+    f'<figcaption><b>{scores[i]:.3f}</b> &middot; {etiquettes[i]["categorie"]}<br>'
+    f'{etiquettes[i]["titre"]}</figcaption>'
     "</figure>"
     for i in meilleurs
 )
@@ -54,4 +55,4 @@ Path("resultats.html").write_text(
 webbrowser.open(Path("resultats.html").resolve().as_uri())
 
 for i in meilleurs:
-    print(f"{scores[i]:.3f}  {chemins[i]}")
+    print(f'{scores[i]:.3f}  [{etiquettes[i]["categorie"]:<12}] {etiquettes[i]["titre"]}')
