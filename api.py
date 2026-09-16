@@ -134,6 +134,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],)
 
+@app.get("/debug/fichiers")
+def debug_fichiers():
+    from pathlib import Path
+    racine = Path(".").resolve()
+    dossier_web = racine / "web"
+    return {
+        "repertoire_courant": str(racine),
+        "racine": sorted(p.name for p in racine.iterdir()),
+        "web": sorted(p.name for p in dossier_web.iterdir())
+        if dossier_web.is_dir()
+        else "dossier absent",
+    }
+
 app.mount("/", StaticFiles(directory="web", html=True), name="web")
 
 
