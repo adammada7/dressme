@@ -3,9 +3,9 @@
 import base64
 import io
 import os
+import time
 
 import httpx
-import numpy as np
 import open_clip
 import torch
 from dotenv import load_dotenv
@@ -63,6 +63,40 @@ def chercher_ebay(token: str, requete: str) -> list:
     return reponse.json().get("itemSummaries", [])
 
 
+def ids_deja_presents(sb) -> set:
+    """Identifiants eBay déjà en base, par pages de 1000."""
+    presents, debut = set(), 0
+    while True:
+        lot = (
+            sb.table("produits")
+            .select("id")
+            .eq("source", "ebay")
+            .range(debut, debut + 999)
+            .execute()
+        ).data
+        if not lot:
+            break
+        presents.update(ligne["id"] for ligne in lot)
+        debut += 1000
+    return presents
+
+
+def enregistrer(sb, lignes, taille=25) -> bool:
+    """Envoie par petits lots, en réessayant si la connexion lâche."""
+    for debut in range(0, len(lignes), taille):
+        morceau = lignes[debut:debut + taille]
+        for essai in range(4):
+            try:
+                sb.table("produits").upsert(morceau).execute()
+                break
+            except Exception as erreur:
+                print(f"  échec ({str(erreur)[:50]}), tentative {essai + 2}/4")
+                time.sleep(2 ** essai)
+        else:
+            return False
+    return True
+
+
 def main():
     token = obtenir_token()
     print("Jeton obtenu.")
@@ -73,8 +107,9 @@ def main():
 
     sb = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
 
-    vus = set()
+    vus = ids_deja_presents(sb)
     total = 0
+    print(f"{len(vus)} produits eBay déjà en base, ils seront ignorés.")
 
     for requete in REQUETES:
         articles = chercher_ebay(token, requete)
@@ -86,9 +121,10 @@ def main():
             url_image = (article.get("image") or {}).get("imageUrl")
             prix = (article.get("price") or {}).get("value")
 
-            if not item_id or not url_image or item_id in vus:
+            identifiant = f"ebay_{item_id}"
+            if not item_id or not url_image or identifiant in vus:
                 continue
-            vus.add(item_id)
+            vus.add(identifiant)
 
             try:
                 octets = httpx.get(url_image, timeout=20, follow_redirects=True).content
@@ -101,10 +137,10 @@ def main():
                 continue
 
             lignes.append({
-                "id": f"ebay_{item_id}",
+                "id": identifiant,
                 "titre": (article.get("title") or "")[:200],
                 "categorie": requete,
-                "marque": article.get("seller", {}).get("username"),
+                "marque": None,
                 "prix": float(prix) if prix else None,
                 "devise": (article.get("price") or {}).get("currency"),
                 "url_achat": article.get("itemWebUrl"),
@@ -112,14 +148,18 @@ def main():
                 "source": "ebay",
                 "embedding": v.tolist(),
             })
-            print(f"  {len(lignes)}/{len(articles)}", end="\r")
+            print(f"  {len(lignes)} nouveaux", end="\r")
 
         if lignes:
-            sb.table("produits").upsert(lignes).execute()
-            total += len(lignes)
-            print(f"  {len(lignes)} produits enregistrés.")
+            if enregistrer(sb, lignes):
+                total += len(lignes)
+                print(f"  {len(lignes)} produits enregistrés.")
+            else:
+                print("  lot perdu malgré les tentatives.")
+        else:
+            print("  rien de nouveau.")
 
-    print(f"\nTerminé : {total} produits réels ajoutés.")
+    print(f"\nTerminé : {total} nouveaux produits ajoutés.")
 
 
 if __name__ == "__main__":

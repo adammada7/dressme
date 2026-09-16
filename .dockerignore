@@ -3,5 +3,5 @@ index/
 .venv/
 __pycache__/
 *.zip
-*.html
+resultats.html
 .git/
