@@ -52,7 +52,7 @@ app.add_middleware(
 def chercher(vecteur, n: int):
     reponse = (
         ressources["sb"]
-        .rpc("chercher_produits", {"requete": vecteur.tolist(), "n": n})
+        .rpc("chercher_produits", {"requete": vecteur.tolist(),"n": n,"achetables_seulement": True,})
         .execute()
     )
     return [
@@ -128,24 +128,14 @@ async def ebay_notification(request: Request):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "https://dressme-production-58cd.up.railway.app/",
+        "https://dressme-production-58cd.up.railway.app",
         "http://localhost:8000",
     ],
     allow_methods=["*"],
-    allow_headers=["*"],)
+    allow_headers=["*"],
+)
 
-@app.get("/debug/fichiers")
-def debug_fichiers():
-    from pathlib import Path
-    racine = Path(".").resolve()
-    dossier_web = racine / "web"
-    return {
-        "repertoire_courant": str(racine),
-        "racine": sorted(p.name for p in racine.iterdir()),
-        "web": sorted(p.name for p in dossier_web.iterdir())
-        if dossier_web.is_dir()
-        else "dossier absent",
-    }
+
 
 @app.get("/")
 def page_accueil():

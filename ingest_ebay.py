@@ -1,4 +1,4 @@
-"""Récupère de vrais produits depuis l'API eBay, les encode et les stocke."""
+"""Récupère des produits eBay en volume, les encode et les stocke."""
 
 import base64
 import io
@@ -14,14 +14,29 @@ from supabase import create_client
 
 load_dotenv()
 
-MARCHE = "EBAY_FR"          # EBAY_GB, EBAY_DE, EBAY_US... selon le marché visé
-PAR_REQUETE = 100           # 200 maximum par appel
+MARCHE = "EBAY_FR"
+PAR_PAGE = 200          # maximum autorisé par appel
+PAGES = 3               # 3 × 200 = 600 articles visés par requête
 MODELE = "hf-hub:Marqo/marqo-fashionSigLIP"
 
 REQUETES = [
-    "men shorts", "men jeans", "men t-shirt", "men sneakers", "men jacket",
-    "women dress", "women skirt", "women blouse", "women heels", "women handbag",
-    "leather jacket", "wool coat", "denim jacket", "hoodie", "knit sweater",
+    # Hauts
+    "men t-shirt", "men shirt", "men polo", "men hoodie", "men sweatshirt",
+    "men knit sweater", "women blouse", "women t-shirt", "women top",
+    "women knit sweater", "women cardigan",
+    # Bas
+    "men jeans", "men chinos", "men shorts", "men trousers",
+    "women jeans", "women skirt", "women trousers", "women shorts",
+    # Robes et ensembles
+    "women dress", "women summer dress", "women jumpsuit",
+    # Vestes et manteaux
+    "leather jacket", "denim jacket", "bomber jacket", "wool coat",
+    "trench coat", "puffer jacket", "blazer",
+    # Chaussures
+    "men sneakers", "men boots", "men loafers",
+    "women sneakers", "women heels", "women boots", "women sandals",
+    # Accessoires
+    "women handbag", "leather belt", "wool scarf", "baseball cap", "sunglasses",
 ]
 
 
@@ -45,7 +60,7 @@ def obtenir_token() -> str:
     return reponse.json()["access_token"]
 
 
-def chercher_ebay(token: str, requete: str) -> list:
+def chercher_ebay(token: str, requete: str, offset: int = 0) -> list:
     reponse = httpx.get(
         "https://api.ebay.com/buy/browse/v1/item_summary/search",
         headers={
@@ -54,17 +69,19 @@ def chercher_ebay(token: str, requete: str) -> list:
         },
         params={
             "q": requete,
-            "limit": PAR_REQUETE,
+            "limit": PAR_PAGE,
+            "offset": offset,
             "filter": "buyingOptions:{FIXED_PRICE}",
         },
         timeout=30,
     )
-    reponse.raise_for_status()
+    if reponse.status_code >= 400:
+        print(f"  eBay {reponse.status_code} : {reponse.text[:120]}")
+        return []
     return reponse.json().get("itemSummaries", [])
 
 
 def ids_deja_presents(sb) -> set:
-    """Identifiants eBay déjà en base, par pages de 1000."""
     presents, debut = set(), 0
     while True:
         lot = (
@@ -78,11 +95,11 @@ def ids_deja_presents(sb) -> set:
             break
         presents.update(ligne["id"] for ligne in lot)
         debut += 1000
+        print(f"  inventaire : {len(presents)}", end="\r")
     return presents
 
 
 def enregistrer(sb, lignes, taille=25) -> bool:
-    """Envoie par petits lots, en réessayant si la connexion lâche."""
     for debut in range(0, len(lignes), taille):
         morceau = lignes[debut:debut + taille]
         for essai in range(4):
@@ -108,58 +125,60 @@ def main():
     sb = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
 
     vus = ids_deja_presents(sb)
-    total = 0
-    print(f"{len(vus)} produits eBay déjà en base, ils seront ignorés.")
+    print(f"\n{len(vus)} produits eBay déjà en base.")
+    total, depart = 0, time.time()
 
-    for requete in REQUETES:
-        articles = chercher_ebay(token, requete)
-        print(f"\n« {requete} » : {len(articles)} articles")
+    for n_req, requete in enumerate(REQUETES, 1):
+        print(f"\n[{n_req}/{len(REQUETES)}] « {requete} »")
 
-        lignes = []
-        for article in articles:
-            item_id = article.get("itemId", "").replace("|", "_")
-            url_image = (article.get("image") or {}).get("imageUrl")
-            prix = (article.get("price") or {}).get("value")
+        for page in range(PAGES):
+            articles = chercher_ebay(token, requete, offset=page * PAR_PAGE)
+            if not articles:
+                break
 
-            identifiant = f"ebay_{item_id}"
-            if not item_id or not url_image or identifiant in vus:
-                continue
-            vus.add(identifiant)
+            lignes = []
+            for article in articles:
+                item_id = article.get("itemId", "").replace("|", "_")
+                url_image = (article.get("image") or {}).get("imageUrl")
+                prix = (article.get("price") or {}).get("value")
 
-            try:
-                octets = httpx.get(url_image, timeout=20, follow_redirects=True).content
-                image = Image.open(io.BytesIO(octets)).convert("RGB")
-                entree = preprocess(image).unsqueeze(0)
-                with torch.no_grad():
-                    v = model.encode_image(entree, normalize=True)[0].numpy()
-            except Exception as erreur:
-                print(f"  image ignorée ({erreur})")
-                continue
+                identifiant = f"ebay_{item_id}"
+                if not item_id or not url_image or identifiant in vus:
+                    continue
+                vus.add(identifiant)
 
-            lignes.append({
-                "id": identifiant,
-                "titre": (article.get("title") or "")[:200],
-                "categorie": requete,
-                "marque": None,
-                "prix": float(prix) if prix else None,
-                "devise": (article.get("price") or {}).get("currency"),
-                "url_achat": article.get("itemWebUrl"),
-                "url_image": url_image,
-                "source": "ebay",
-                "embedding": v.tolist(),
-            })
-            print(f"  {len(lignes)} nouveaux", end="\r")
+                try:
+                    octets = httpx.get(
+                        url_image, timeout=20, follow_redirects=True
+                    ).content
+                    image = Image.open(io.BytesIO(octets)).convert("RGB")
+                    entree = preprocess(image).unsqueeze(0)
+                    with torch.no_grad():
+                        v = model.encode_image(entree, normalize=True)[0].numpy()
+                except Exception:
+                    continue
 
-        if lignes:
-            if enregistrer(sb, lignes):
+                lignes.append({
+                    "id": identifiant,
+                    "titre": (article.get("title") or "")[:200],
+                    "categorie": requete,
+                    "marque": None,
+                    "prix": float(prix) if prix else None,
+                    "devise": (article.get("price") or {}).get("currency"),
+                    "url_achat": article.get("itemWebUrl"),
+                    "url_image": url_image,
+                    "source": "ebay",
+                    "embedding": v.tolist(),
+                })
+                print(f"    page {page + 1} : {len(lignes)} nouveaux", end="\r")
+
+            if lignes and enregistrer(sb, lignes):
                 total += len(lignes)
-                print(f"  {len(lignes)} produits enregistrés.")
-            else:
-                print("  lot perdu malgré les tentatives.")
-        else:
-            print("  rien de nouveau.")
+                minutes = (time.time() - depart) / 60
+                print(f"    page {page + 1} : +{len(lignes)}"
+                      f"  (total {total}, {minutes:.0f} min)")
 
-    print(f"\nTerminé : {total} nouveaux produits ajoutés.")
+    print(f"\nTerminé : {total} nouveaux produits.")
 
 
 if __name__ == "__main__":
