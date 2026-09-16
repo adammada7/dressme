@@ -1,5 +1,6 @@
 """API de recherche visuelle DressMe."""
 from fastapi.staticfiles import StaticFiles
+import hashlib
 import io
 import os
 from contextlib import asynccontextmanager
@@ -8,7 +9,7 @@ from pathlib import Path
 import open_clip
 import torch
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image
@@ -104,5 +105,35 @@ def image_produit(item_id: str):
     if not chemin.is_file():
         raise HTTPException(404, "Image introuvable")
     return FileResponse(chemin, media_type="image/jpeg")
+JETON_EBAY = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
+URL_EBAY = os.environ.get("EBAY_ENDPOINT_URL", "")
+
+
+@app.get("/ebay/deletion")
+def ebay_validation(challenge_code: str):
+    """eBay vérifie que cet endpoint nous appartient via un défi."""
+    empreinte = hashlib.sha256(
+        (challenge_code + JETON_EBAY + URL_EBAY).encode("utf-8")
+    ).hexdigest()
+    return {"challengeResponse": empreinte}
+
+
+@app.post("/ebay/deletion")
+async def ebay_notification(request: Request):
+    """Notification de suppression de compte : accuser réception suffit."""
+    donnees = await request.json()
+    print("Notification eBay :", donnees.get("metadata", {}).get("topic"))
+    return Response(status_code=204)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://dressme-production-58cd.up.railway.app/",
+        "http://localhost:8000",
+    ],
+    allow_methods=["*"],
+    allow_headers=["*"],)
 
 app.mount("/", StaticFiles(directory="web", html=True), name="web")
+
+
