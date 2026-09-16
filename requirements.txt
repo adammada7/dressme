@@ -1,0 +1,15 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+open-clip-torch
+transformers
+sentencepiece
+protobuf
+pillow
+numpy
+fastapi
+uvicorn[standard]
+python-multipart
+supabase
+python-dotenv
+httpx

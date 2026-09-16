@@ -1,0 +1,7 @@
+data/
+index/
+.venv/
+__pycache__/
+*.zip
+*.html
+.git/
