@@ -60,11 +60,14 @@ def chercher(vecteur, n: int):
             "titre": r["titre"],
             "categorie": r["categorie"],
             "score": round(r["score"], 4),
-            "image": f"/image/{r['id']}",
+            "image": r["url_image"] or f"/image/{r['id']}",
+            "prix": r["prix"],
+            "devise": r["devise"],
+            "url_achat": r["url_achat"],
+            "source": r["source"],
         }
         for r in reponse.data
     ]
-
 
 @app.get("/health")
 def sante():

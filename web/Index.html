@@ -45,6 +45,8 @@
   .carte .info { padding:8px; font-size:12px; }
   .carte .cat { color:var(--gris); text-transform:uppercase; font-size:10px; letter-spacing:.4px; }
   .carte .titre { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .carte .prix { margin-top:4px; font-weight:600; font-size:14px; }
+  .carte .acheter { display:block; margin-top:8px; padding:7px; text-align:center;background:var(--actif); color:#fff; border-radius:8px;text-decoration:none; font-size:12px; font-weight:600;}
 
   nav {
     position:fixed; bottom:0; left:0; right:0; display:flex;
@@ -114,14 +116,24 @@ document.querySelectorAll("nav button").forEach(bouton => {
 
 // --- Affichage des résultats ----------------------------------------
 function afficher(conteneur, resultats) {
-  conteneur.innerHTML = resultats.map(r => `
-    <div class="carte">
-      <img src="${API}${r.image}" loading="lazy" alt="">
-      <div class="info">
-        <div class="cat">${r.categorie} · ${r.score.toFixed(2)}</div>
-        <div class="titre">${r.titre || "&nbsp;"}</div>
-      </div>
-    </div>`).join("");
+  conteneur.innerHTML = resultats.map(r => {
+    const prix = r.prix
+      ? `${Number(r.prix).toFixed(2)} ${r.devise === "EUR" ? "€" : (r.devise || "")}`
+      : "";
+    const lien = r.url_achat
+      ? `<a class="acheter" href="${r.url_achat}" target="_blank" rel="noopener">Acheter</a>`
+      : "";
+    return `
+      <div class="carte">
+        <img src="${r.image.startsWith("http") ? r.image : API + r.image}" loading="lazy" alt="">
+        <div class="info">
+          <div class="cat">${r.categorie} · ${r.score.toFixed(2)}</div>
+          <div class="titre">${r.titre || "&nbsp;"}</div>
+          ${prix ? `<div class="prix">${prix}</div>` : ""}
+          ${lien}
+        </div>
+      </div>`;
+  }).join("");
 }
 
 // --- Recherche par image --------------------------------------------
