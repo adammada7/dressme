@@ -147,6 +147,8 @@ def debug_fichiers():
         else "dossier absent",
     }
 
-app.mount("/", StaticFiles(directory="web", html=True), name="web")
+@app.get("/")
+def page_accueil():
+    return FileResponse("web/index.html", media_type="text/html")
 
 
