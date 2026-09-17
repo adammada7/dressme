@@ -134,6 +134,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+@app.get("/a-propos")
+def page_a_propos():
+    return FileResponse("web/a-propos.html", media_type="text/html")
 
 
 
