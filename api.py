@@ -10,7 +10,9 @@ from urllib.parse import urlencode, urlsplit
 import open_clip
 import torch
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    BackgroundTasks, FastAPI, File, HTTPException, Query, Request, Response, UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image
@@ -56,7 +58,7 @@ async def cycle_de_vie(app: FastAPI):
     ressources.clear()
 
 
-app = FastAPI(title="DressMe API", version="0.2", lifespan=cycle_de_vie)
+app = FastAPI(title="DressMe API", version="0.3", lifespan=cycle_de_vie)
 
 app.add_middleware(
     CORSMiddleware,
@@ -67,6 +69,14 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------------- fonctions
+
+def journaliser(table: str, donnees: dict):
+    """Écrit une ligne de mesure. Ne doit jamais faire échouer une requête."""
+    try:
+        ressources["sb"].table(table).insert(donnees).execute()
+    except Exception as erreur:
+        print(f"journalisation {table} échouée :", str(erreur)[:120])
+
 
 def lien_affilie(url, source: str, origine: str):
     """Reconstruit un lien eBay avec les paramètres de suivi EPN."""
@@ -123,16 +133,30 @@ def sante():
 
 
 @app.get("/search/text")
-def recherche_texte(q: str = Query(..., min_length=2), n: int = 10):
+def recherche_texte(
+    taches: BackgroundTasks,
+    q: str = Query(..., min_length=2),
+    n: int = 10,
+):
     with torch.no_grad():
         v = ressources["model"].encode_text(
             ressources["tokenizer"]([q]), normalize=True
         )
-    return {"requete": q, "resultats": chercher(v[0], n, origine="texte")}
+    resultats = chercher(v[0], n, origine="texte")
+    taches.add_task(journaliser, "recherches", {
+        "type": "texte",
+        "requete": q[:200],
+        "nb_resultats": len(resultats),
+    })
+    return {"requete": q, "resultats": resultats}
 
 
 @app.post("/search/image")
-async def recherche_image(fichier: UploadFile = File(...), n: int = 10):
+async def recherche_image(
+    taches: BackgroundTasks,
+    fichier: UploadFile = File(...),
+    n: int = 10,
+):
     try:
         image = Image.open(io.BytesIO(await fichier.read())).convert("RGB")
     except Exception:
@@ -141,7 +165,29 @@ async def recherche_image(fichier: UploadFile = File(...), n: int = 10):
     entree = ressources["preprocess"](image).unsqueeze(0)
     with torch.no_grad():
         v = ressources["model"].encode_image(entree, normalize=True)
-    return {"requete": fichier.filename, "resultats": chercher(v[0], n, origine="photo")}
+
+    resultats = chercher(v[0], n, origine="photo")
+    taches.add_task(journaliser, "recherches", {
+        "type": "photo",
+        "requete": None,
+        "nb_resultats": len(resultats),
+    })
+    return {"requete": fichier.filename, "resultats": resultats}
+
+
+@app.post("/clic")
+async def enregistrer_clic(request: Request, taches: BackgroundTasks):
+    """Signale qu'un utilisateur a cliqué sur un lien d'achat."""
+    try:
+        donnees = await request.json()
+    except Exception:
+        return Response(status_code=204)
+
+    taches.add_task(journaliser, "clics", {
+        "produit_id": str(donnees.get("produit_id") or "")[:200],
+        "position": int(donnees.get("position") or 0),
+    })
+    return Response(status_code=204)
 
 
 @app.get("/image/{item_id}")

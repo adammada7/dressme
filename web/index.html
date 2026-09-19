@@ -154,6 +154,27 @@
   nav button.actif { color:var(--actif); font-weight:600; }
 </style>
 </head>
+<script>
+// Signale les clics sur les liens d'achat, sans ralentir la navigation.
+document.addEventListener("click", (evenement) => {
+  const lien = evenement.target.closest("a.acheter");
+  if (!lien) return;
+
+  const carte = lien.closest(".carte");
+  const grille = carte && carte.parentElement;
+  const position = grille ? Array.from(grille.children).indexOf(carte) + 1 : 0;
+
+  const correspondance = lien.href.match(/\/itm\/(\d+)/);
+  const produit_id = correspondance ? correspondance[1] : lien.href.slice(0, 200);
+
+  try {
+    navigator.sendBeacon(
+      "/clic",
+      new Blob([JSON.stringify({ produit_id, position })], { type: "application/json" })
+    );
+  } catch (erreur) { /* la mesure ne doit jamais gêner l'utilisateur */ }
+});
+</script>
 <body>
 
 <header>
