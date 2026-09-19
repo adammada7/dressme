@@ -1,5 +1,5 @@
 """Prédiction des attributs d'une requête, et reclassement des résultats."""
-
+import math
 import numpy as np
 import torch
 
@@ -92,3 +92,51 @@ def reclasser(resultats: list, attendus: dict, n: int) -> list:
         return score
 
     return sorted(resultats, key=note, reverse=True)[:n]
+
+NEUTRES = {"noir", "blanc", "gris", "beige", "marron"}
+
+# Rapports mesurés sur 1 456 vraies tenues Polyvore : fréquence réelle / hasard.
+# Au-dessus de 1 : association recherchée. En dessous : association évitée.
+LIFTS_PAIRES = {
+    ("beige", "blanc"):  1.34,
+    ("beige", "marron"): 1.19,
+    ("bleu", "blanc"):   1.08,
+    ("beige", "bleu"):   0.92,
+    ("blanc", "noir"):   0.85,
+    ("blanc", "marron"): 0.75,
+    ("bleu", "marron"):  0.75,
+    ("bleu", "noir"):    0.74,
+    ("marron", "noir"):  0.52,
+    ("beige", "vert"):   0.50,
+    ("noir", "rouge"):   0.49,
+    ("beige", "gris"):   0.48,
+    ("blanc", "vert"):   0.47,
+    ("bleu", "vert"):    0.35,
+    ("marron", "rouge"): 0.32,
+    ("noir", "vert"):    0.27,
+}
+
+POIDS_PAIRE = 0.020
+PENALITE_VIVE = 0.015
+
+
+def bonus_couleur_tenue(couleurs) -> float:
+    """Note l'harmonie d'un ensemble de couleurs, d'après les tenues réelles."""
+    couleurs = [c for c in couleurs if c]
+    if len(couleurs) < 2:
+        return 0.0
+
+    total = 0.0
+    for i, a in enumerate(couleurs):
+        for b in couleurs[i + 1:]:
+            if a == b:
+                continue
+            lift = LIFTS_PAIRES.get(tuple(sorted((a, b))))
+            if lift:
+                # Le logarithme rend le bonus symétrique : ×2 récompense
+                # autant que ÷2 pénalise.
+                total += POIDS_PAIRE * math.log(lift)
+
+    vives = len({c for c in couleurs if c not in NEUTRES})
+    total -= PENALITE_VIVE * max(0, vives - 1)
+    return total

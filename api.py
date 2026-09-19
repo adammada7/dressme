@@ -19,12 +19,13 @@ from PIL import Image
 from supabase import create_client
 
 from attributs_requete import attributs_de_la_requete, preparer, reclasser
+from tenues import composer_tenues
 
 # ---------------------------------------------------------------- réglages
 
 MODELE = "hf-hub:Marqo/marqo-fashionSigLIP"
 CATALOGUE = Path("data/catalogue")
-FACTEUR_CANDIDATS = 5          # on demande 5× plus de résultats, puis on reclasse
+FACTEUR_CANDIDATS = 5
 
 JETON_EBAY = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
 URL_EBAY = os.environ.get("EBAY_ENDPOINT_URL", "")
@@ -64,7 +65,7 @@ async def cycle_de_vie(app: FastAPI):
     ressources.clear()
 
 
-app = FastAPI(title="DressMe API", version="0.4", lifespan=cycle_de_vie)
+app = FastAPI(title="DressMe API", version="0.5", lifespan=cycle_de_vie)
 
 app.add_middleware(
     CORSMiddleware,
@@ -103,6 +104,23 @@ def lien_affilie(url, source: str, origine: str):
     return f"{base}?{urlencode(suivi)}"
 
 
+def formater(r: dict, origine: str) -> dict:
+    """Met une ligne de produit en forme pour le client."""
+    return {
+        "id": r["id"],
+        "titre": r.get("titre"),
+        "categorie": r.get("categorie"),
+        "famille": r.get("famille"),
+        "couleur": r.get("couleur") or r.get("couleur_img"),
+        "score": round(r["score"], 4) if r.get("score") is not None else None,
+        "image": r.get("url_image") or f"/image/{r['id']}",
+        "prix": r.get("prix"),
+        "devise": r.get("devise"),
+        "url_achat": lien_affilie(r.get("url_achat"), r.get("source"), origine),
+        "source": r.get("source"),
+    }
+
+
 def chercher(vecteur, n: int, origine: str = "web"):
     """Recherche vectorielle, puis reclassement selon les attributs devinés."""
     brut = (
@@ -117,24 +135,7 @@ def chercher(vecteur, n: int, origine: str = "web"):
 
     attendus = attributs_de_la_requete(vecteur.numpy(), ressources["attributs"])
     retenus = reclasser(brut, attendus, n)
-
-    return attendus, [
-        {
-            "id": r["id"],
-            "titre": r["titre"],
-            "categorie": r["categorie"],
-            "famille": r.get("famille"),
-            "couleur": r.get("couleur_img"),
-            "longueur": r.get("longueur_img"),
-            "score": round(r["score"], 4),
-            "image": r["url_image"] or f"/image/{r['id']}",
-            "prix": r["prix"],
-            "devise": r["devise"],
-            "url_achat": lien_affilie(r["url_achat"], r["source"], origine),
-            "source": r["source"],
-        }
-        for r in retenus
-    ]
+    return attendus, [formater(r, origine) for r in retenus]
 
 
 # ------------------------------------------------------------------- routes
@@ -156,9 +157,7 @@ def recherche_texte(
         )
     attendus, resultats = chercher(v[0], n, origine="texte")
     taches.add_task(journaliser, "recherches", {
-        "type": "texte",
-        "requete": q[:200],
-        "nb_resultats": len(resultats),
+        "type": "texte", "requete": q[:200], "nb_resultats": len(resultats),
     })
     return {"requete": q, "attributs": attendus, "resultats": resultats}
 
@@ -180,11 +179,30 @@ async def recherche_image(
 
     attendus, resultats = chercher(v[0], n, origine="photo")
     taches.add_task(journaliser, "recherches", {
-        "type": "photo",
-        "requete": None,
-        "nb_resultats": len(resultats),
+        "type": "photo", "requete": None, "nb_resultats": len(resultats),
     })
     return {"requete": fichier.filename, "attributs": attendus, "resultats": resultats}
+
+
+@app.get("/outfit/{produit_id}")
+def tenues_autour(produit_id: str, taches: BackgroundTasks, n: int = 3):
+    """Compose des tenues autour d'une pièce du catalogue."""
+    brutes = composer_tenues(ressources["sb"], produit_id, n_tenues=n)
+    if brutes is None:
+        raise HTTPException(404, "Pièce introuvable")
+
+    tenues = [
+        {
+            "harmonie": t["harmonie"],
+            "total": t["total"],
+            "pieces": [formater(p, "tenue") for p in t["pieces"]],
+        }
+        for t in brutes
+    ]
+    taches.add_task(journaliser, "recherches", {
+        "type": "tenue", "requete": produit_id[:200], "nb_resultats": len(tenues),
+    })
+    return {"depart": produit_id, "tenues": tenues}
 
 
 @app.post("/clic")

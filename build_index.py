@@ -12,7 +12,7 @@ from PIL import Image
 CATALOGUE = Path("data/catalogue")
 METADONNEES = Path("data/polyvore-annotations/polyvore_item_metadata.json")
 SORTIE = Path("index")
-N_IMAGES = 10000
+N_IMAGES = 30000
 LOT = 32
 MODELE = "hf-hub:Marqo/marqo-fashionSigLIP"
 
