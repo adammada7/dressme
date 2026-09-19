@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -48,19 +49,34 @@ ressources = {}
 async def cycle_de_vie(app: FastAPI):
     """Charge le modèle une seule fois, au démarrage du serveur."""
     load_dotenv()
-    print("Chargement du modèle...")
+    depart = time.monotonic()
+
+    def etape(nom):
+        print(f"[démarrage {time.monotonic() - depart:6.1f}s] {nom}", flush=True)
+
+    etape("chargement du modèle")
     model, _, preprocess = open_clip.create_model_and_transforms(MODELE)
     model.eval()
+
+    etape("chargement du tokenizer")
     tokenizer = open_clip.get_tokenizer(MODELE)
 
+    etape("préparation des vecteurs d'attributs")
     ressources["model"] = model
     ressources["preprocess"] = preprocess
     ressources["tokenizer"] = tokenizer
     ressources["attributs"] = preparer(model, tokenizer)
+
+    etape("connexion à Supabase")
+    manquantes = [c for c in ("SUPABASE_URL", "SUPABASE_ANON_KEY")
+                  if not os.environ.get(c)]
+    if manquantes:
+        raise RuntimeError(f"variables d'environnement absentes : {manquantes}")
     ressources["sb"] = create_client(
         os.environ["SUPABASE_URL"], os.environ["SUPABASE_ANON_KEY"]
     )
-    print("Prêt.")
+
+    etape("Prêt.")
     yield
     ressources.clear()
 

@@ -21,11 +21,27 @@ INCOMPATIBLES = {
     "bas": {"robes"},
 }
 
+_familles = None
+
+
+def _table_familles(sb) -> dict:
+    """Correspondance catégorie -> famille, chargée une seule fois."""
+    global _familles
+    if _familles is None:
+        lignes = sb.table("familles").select("categorie, famille").execute().data
+        _familles = {l["categorie"]: l["famille"] for l in (lignes or [])}
+    return _familles
+
 
 def _vecteur(valeur):
     if isinstance(valeur, str):
         return np.array([float(x) for x in valeur.strip("[]").split(",")])
     return np.array(valeur)
+
+
+def _sans_embedding(piece: dict) -> dict:
+    """Copie de la pièce sans son embedding (inutile côté client, et volumineux)."""
+    return {cle: valeur for cle, valeur in piece.items() if cle != "embedding"}
 
 
 def piece_complete(sb, identifiant: str):
@@ -42,16 +58,14 @@ def piece_complete(sb, identifiant: str):
 
     piece = lignes[0]
     attributs = piece.pop("attributs", None) or {}
+    if isinstance(attributs, list):
+        attributs = attributs[0] if attributs else {}
     piece["famille"] = attributs.get("famille_img")
     piece["genre"] = attributs.get("genre") or "unisexe"
     piece["couleur"] = attributs.get("couleur_img")
 
     if not piece["famille"]:
-        repli = (
-            sb.table("familles").select("famille")
-            .eq("categorie", piece["categorie"]).execute()
-        ).data
-        piece["famille"] = repli[0]["famille"] if repli else "hauts"
+        piece["famille"] = _table_familles(sb).get(piece["categorie"], "hauts")
 
     return piece
 
@@ -63,8 +77,23 @@ def _candidats(sb, v, famille: str, genre: str, exclus: set):
         "achetables_seulement": True,
         "famille_voulue": famille,
         "genre_voulu": None if genre == "unisexe" else genre,
-    }).execute().data
-    return [r for r in reponse if r["id"] not in exclus][:CANDIDATS]
+    }).execute().data or []
+
+    restants = [r for r in reponse if r["id"] not in exclus]
+
+    # La famille vient du modèle image (~92 % de précision). On ne garde que les
+    # pièces dont la catégorie textuelle confirme ce verdict : deux sources
+    # indépendantes d'accord se trompent beaucoup moins souvent qu'une seule.
+    table = _table_familles(sb)
+    confirmes = [
+        r for r in restants
+        if table.get(r.get("categorie")) in (None, famille)
+    ]
+
+    # Si le croisement ne laisse rien, mieux vaut une tenue imparfaite que pas
+    # de tenue du tout.
+    retenus = confirmes or restants
+    return retenus[:CANDIDATS]
 
 
 def _composer_une(sb, depart: dict, decalage: int) -> list:
@@ -117,14 +146,20 @@ def composer_tenues(sb, produit_id: str, n_tenues: int = 3):
         return None
 
     tenues = []
+    signatures = set()
+
     for k in range(n_tenues):
         pieces = _composer_une(sb, depart, decalage=k * 2)
         if len(pieces) < 2:
             continue
-        for piece in pieces:
-            piece.pop("embedding", None)      # inutile côté client, et volumineux
+
+        signature = tuple(sorted(p["id"] for p in pieces))
+        if signature in signatures:
+            continue
+        signatures.add(signature)
+
         tenues.append({
-            "pieces": pieces,
+            "pieces": [_sans_embedding(p) for p in pieces],
             "harmonie": round(
                 bonus_couleur_tenue([p.get("couleur") for p in pieces]), 4
             ),
@@ -132,4 +167,5 @@ def composer_tenues(sb, produit_id: str, n_tenues: int = 3):
                 sum(float(p["prix"]) for p in pieces if p.get("prix")), 2
             ),
         })
+
     return tenues

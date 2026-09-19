@@ -119,10 +119,17 @@
     -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
   }
   .carte .prix { font-size:15px; font-weight:650; margin-top:2px; }
+  .carte .actions {
+    margin-top:auto; padding-top:8px; display:flex; flex-direction:column; gap:6px;
+  }
   .carte .acheter {
-    margin-top:auto; padding:9px; text-align:center; font-size:13px; font-weight:600;
+    padding:9px; text-align:center; font-size:13px; font-weight:600;
     background:var(--actif); color:var(--contraste);
     border-radius:10px; text-decoration:none;
+  }
+  .carte .composer {
+    padding:8px; font-size:12px; font-weight:600; color:var(--texte);
+    background:none; border:1px solid var(--bord); border-radius:10px; cursor:pointer;
   }
 
   .squelette .vignette, .squelette .barre {
@@ -132,6 +139,30 @@
   .squelette .barre { height:11px; border-radius:4px; }
   .squelette .barre.courte { width:55%; }
   @keyframes brille { to { background-position:-200% 0; } }
+
+  /* ---------- tenues ---------- */
+  .aide { margin:12px 2px 0; font-size:13px; color:var(--doux); line-height:1.6; }
+  .depart {
+    display:flex; gap:12px; align-items:center; margin-top:18px; padding:10px;
+    border:1px solid var(--bord); border-radius:var(--rayon); background:var(--surface);
+  }
+  .depart img {
+    width:58px; height:58px; flex:none; object-fit:contain;
+    background:#fff; border-radius:8px;
+  }
+  .depart .meta {
+    font-size:10px; letter-spacing:.5px; text-transform:uppercase; color:var(--doux);
+  }
+  .depart .titre { font-size:13px; line-height:1.35; }
+  .tenue { margin-top:26px; }
+  .tenue-entete {
+    display:flex; align-items:baseline; justify-content:space-between; gap:12px;
+    margin-bottom:9px;
+  }
+  .tenue-entete h3 { margin:0; font-size:14px; font-weight:650; }
+  .tenue-entete .total { font-size:14px; font-weight:650; white-space:nowrap; }
+  .tenue-entete .harmonie { font-size:11px; color:var(--doux); font-weight:400; }
+  .carte.pivot { border-color:var(--actif); border-width:1.5px; }
 
   /* ---------- pied de page ---------- */
   footer { text-align:center; font-size:12px; color:var(--doux); margin:32px 0 8px; }
@@ -227,10 +258,27 @@ document.addEventListener("click", (evenement) => {
     </p>
   </section>
 
-  <!-- ------------------------------ à venir -->
+  <!-- ------------------------------ tenues -->
   <section id="tab-tenues" class="onglet">
-    <p class="vide">Composition de tenues<br><small>Bientôt disponible.</small></p>
+    <form class="champ" id="form-tenue">
+      <input id="requete-tenue" placeholder="a blue denim jacket" autocomplete="off"
+             autocapitalize="none" autocorrect="off" enterkeyhint="search">
+      <button type="submit">Composer</button>
+    </form>
+    <p class="aide">
+      Décris une pièce, ou appuie sur « Composer une tenue » sous n'importe quel
+      résultat de recherche.
+    </p>
+
+    <p class="etat" id="etat-tenues" hidden></p>
+    <div id="res-tenues"></div>
+    <p class="vide" id="vide-tenues">
+      Choisis une pièce de départ.<br>
+      DressMe construit des tenues complètes autour d'elle.
+    </p>
   </section>
+
+  <!-- ------------------------------ à venir -->
 
   <section id="tab-essayage" class="onglet">
     <p class="vide">Essayage virtuel<br><small>Bientôt disponible.</small></p>
@@ -273,14 +321,16 @@ const EXEMPLES = ["black leather jacket", "white sneakers", "beige trench coat",
 const $ = (id) => document.getElementById(id);
 
 // ---------- onglets ----------
+function activerOnglet(nom) {
+  document.querySelectorAll("nav button").forEach(b =>
+    b.classList.toggle("actif", b.dataset.cible === nom));
+  document.querySelectorAll(".onglet").forEach(o =>
+    o.classList.toggle("visible", o.id === "tab-" + nom));
+  window.scrollTo({ top: 0 });
+}
+
 document.querySelectorAll("nav button").forEach(bouton => {
-  bouton.onclick = () => {
-    document.querySelectorAll("nav button").forEach(b => b.classList.remove("actif"));
-    document.querySelectorAll(".onglet").forEach(o => o.classList.remove("visible"));
-    bouton.classList.add("actif");
-    $("tab-" + bouton.dataset.cible).classList.add("visible");
-    window.scrollTo({ top: 0 });
-  };
+  bouton.onclick = () => activerOnglet(bouton.dataset.cible);
 });
 
 // ---------- suggestions ----------
@@ -305,28 +355,44 @@ function echapper(t) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+function source(r) {
+  return r.image.startsWith("http") ? r.image : API + r.image;
+}
+
+function prixLisible(r) {
+  if (!r.prix) return "";
+  const symbole = r.devise === "EUR" ? "€" : (r.devise || "");
+  return `${Number(r.prix).toFixed(2)} ${symbole}`.trim();
+}
+
+function carte(r, { pivot = false, legende = null } = {}) {
+  const prix = prixLisible(r);
+  const lien = r.url_achat
+    ? `<a class="acheter" href="${echapper(r.url_achat)}" target="_blank"
+          rel="sponsored noopener">Acheter</a>`
+    : "";
+  const composer = pivot ? "" :
+    `<button type="button" class="composer" data-id="${echapper(r.id)}">
+       Composer une tenue</button>`;
+  const meta = legende !== null ? legende
+    : `${r.categorie || ""}${r.score != null ? " · " + r.score.toFixed(2) : ""}`;
+
+  return `
+    <div class="carte${pivot ? " pivot" : ""}">
+      <div class="vignette"><img src="${echapper(source(r))}" loading="lazy" alt=""></div>
+      <div class="infos">
+        <div class="meta">${echapper(meta)}</div>
+        <div class="titre">${echapper(r.titre) || "&nbsp;"}</div>
+        ${prix ? `<div class="prix">${prix}</div>` : ""}
+        <div class="actions">${lien}${composer}</div>
+      </div>
+    </div>`;
+}
+
 function afficher(conteneur, resultats) {
-  if (!resultats.length) { conteneur.innerHTML = ""; return; }
-  conteneur.innerHTML = resultats.map(r => {
-    const src = r.image.startsWith("http") ? r.image : API + r.image;
-    const prix = r.prix
-      ? `${Number(r.prix).toFixed(2)} ${r.devise === "EUR" ? "€" : (r.devise || "")}`
-      : "";
-    const lien = r.url_achat
-      ? `<a class="acheter" href="${echapper(r.url_achat)}" target="_blank"
-            rel="sponsored noopener">Acheter</a>`
-      : "";
-    return `
-      <div class="carte">
-        <div class="vignette"><img src="${echapper(src)}" loading="lazy" alt=""></div>
-        <div class="infos">
-          <div class="meta">${echapper(r.categorie)} · ${r.score.toFixed(2)}</div>
-          <div class="titre">${echapper(r.titre) || "&nbsp;"}</div>
-          ${prix ? `<div class="prix">${prix}</div>` : ""}
-          ${lien}
-        </div>
-      </div>`;
-  }).join("");
+  conteneur.innerHTML = resultats.length
+    ? resultats.map(r => carte(r)).join("")
+    : "";
 }
 
 async function lancer({ url, options, etat, grille, vide, libelle }) {
@@ -384,6 +450,102 @@ $("form-texte").onsubmit = evenement => {
     etat: $("etat-texte"), grille: $("res-texte"), vide: $("vide-texte"),
     libelle: `pour « ${q} »`,
   });
+};
+
+// ---------- tenues ----------
+function afficherTenues(depart, tenues) {
+  const entete = `
+    <div class="depart">
+      <img src="${echapper(source(depart))}" alt="">
+      <div>
+        <div class="meta">Pièce de départ · ${echapper(depart.famille || "")}</div>
+        <div class="titre">${echapper(depart.titre) || "&nbsp;"}</div>
+      </div>
+    </div>`;
+
+  const blocs = tenues.map((tenue, index) => {
+    const pieces = tenue.pieces.map(p => carte(p, {
+      pivot: p.id === depart.id,
+      legende: [p.famille, p.couleur].filter(Boolean).join(" · "),
+    })).join("");
+
+    return `
+      <div class="tenue">
+        <div class="tenue-entete">
+          <h3>Tenue ${index + 1}
+            <span class="harmonie">${tenue.pieces.length} pièces</span></h3>
+          <span class="total">${tenue.total.toFixed(2)} €</span>
+        </div>
+        <div class="grille">${pieces}</div>
+      </div>`;
+  }).join("");
+
+  $("res-tenues").innerHTML = entete + blocs;
+}
+
+async function composerTenue(produit_id) {
+  activerOnglet("tenues");
+
+  const etat = $("etat-tenues");
+  $("vide-tenues").hidden = true;
+  etat.hidden = false;
+  etat.className = "etat";
+  etat.textContent = "Composition en cours…";
+  $("res-tenues").innerHTML = "";
+
+  try {
+    const reponse = await fetch(`${API}/outfit/${encodeURIComponent(produit_id)}?n=3`);
+    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
+    const data = await reponse.json();
+
+    if (!data.tenues || !data.tenues.length) {
+      etat.textContent = "Aucune tenue trouvée autour de cette pièce.";
+      return;
+    }
+
+    const depart = data.tenues[0].pieces.find(p => p.id === data.depart)
+                   || data.tenues[0].pieces[0];
+    etat.textContent = `${data.tenues.length} tenues proposées`;
+    afficherTenues(depart, data.tenues);
+  } catch (erreur) {
+    etat.className = "etat erreur";
+    etat.textContent = "Erreur : " + erreur.message;
+  }
+}
+
+// Les boutons « Composer une tenue » sont créés à la volée : on délègue.
+document.addEventListener("click", evenement => {
+  const bouton = evenement.target.closest("button.composer");
+  if (bouton) composerTenue(bouton.dataset.id);
+});
+
+$("form-tenue").onsubmit = async evenement => {
+  evenement.preventDefault();
+  const q = $("requete-tenue").value.trim();
+  if (q.length < 2) return;
+  $("requete-tenue").blur();
+
+  const etat = $("etat-tenues");
+  $("vide-tenues").hidden = true;
+  etat.hidden = false;
+  etat.className = "etat";
+  etat.textContent = "Recherche de la pièce de départ…";
+  $("res-tenues").innerHTML = "";
+
+  try {
+    const reponse = await fetch(
+      `${API}/search/text?q=${encodeURIComponent(q)}&n=1`);
+    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
+    const data = await reponse.json();
+    if (!data.resultats.length) {
+      etat.textContent = "Aucune pièce ne correspond à cette description.";
+      return;
+    }
+    composerTenue(data.resultats[0].id);
+  } catch (erreur) {
+    etat.className = "etat erreur";
+    etat.textContent = "Erreur : " + erreur.message;
+  }
 };
 </script>
 </body>
