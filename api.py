@@ -1,10 +1,11 @@
 """API de recherche visuelle DressMe."""
-from fastapi.staticfiles import StaticFiles
+
 import hashlib
 import io
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlencode, urlsplit
 
 import open_clip
 import torch
@@ -15,11 +16,27 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from supabase import create_client
 
+# ---------------------------------------------------------------- réglages
+
 MODELE = "hf-hub:Marqo/marqo-fashionSigLIP"
 CATALOGUE = Path("data/catalogue")
 
+JETON_EBAY = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
+URL_EBAY = os.environ.get("EBAY_ENDPOINT_URL", "")
+
+EBAY_CAMPID = os.environ.get("EBAY_CAMPID", "")
+EBAY_MKRID = os.environ.get("EBAY_MKRID", "709-53476-19255-0")
+EBAY_SITEID = os.environ.get("EBAY_SITEID", "71")
+
+ORIGINES_AUTORISEES = [
+    "https://dressme-production-58cd.up.railway.app",
+    "http://localhost:8000",
+]
+
 ressources = {}
 
+
+# ------------------------------------------------------------ cycle de vie
 
 @asynccontextmanager
 async def cycle_de_vie(app: FastAPI):
@@ -39,20 +56,46 @@ async def cycle_de_vie(app: FastAPI):
     ressources.clear()
 
 
-app = FastAPI(title="DressMe API", version="0.1", lifespan=cycle_de_vie)
+app = FastAPI(title="DressMe API", version="0.2", lifespan=cycle_de_vie)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],          # à restreindre avant toute mise en ligne publique
+    allow_origins=ORIGINES_AUTORISEES,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
-def chercher(vecteur, n: int):
+# ---------------------------------------------------------------- fonctions
+
+def lien_affilie(url, source: str, origine: str):
+    """Reconstruit un lien eBay avec les paramètres de suivi EPN."""
+    if not url or source != "ebay" or not EBAY_CAMPID:
+        return url
+
+    morceaux = urlsplit(url)
+    base = f"{morceaux.scheme}://{morceaux.netloc}{morceaux.path}"
+    suivi = {
+        "mkcid": "1",
+        "mkrid": EBAY_MKRID,
+        "siteid": EBAY_SITEID,
+        "campid": EBAY_CAMPID,
+        "customid": origine,
+        "toolid": "10001",
+        "mkevt": "1",
+    }
+    return f"{base}?{urlencode(suivi)}"
+
+
+def chercher(vecteur, n: int, origine: str = "web"):
+    """Interroge la base vectorielle et met en forme les résultats."""
     reponse = (
         ressources["sb"]
-        .rpc("chercher_produits", {"requete": vecteur.tolist(),"n": n,"achetables_seulement": True,})
+        .rpc("chercher_produits", {
+            "requete": vecteur.tolist(),
+            "n": n,
+            "achetables_seulement": True,
+        })
         .execute()
     )
     return [
@@ -60,15 +103,19 @@ def chercher(vecteur, n: int):
             "id": r["id"],
             "titre": r["titre"],
             "categorie": r["categorie"],
+            "famille": r.get("famille"),
             "score": round(r["score"], 4),
             "image": r["url_image"] or f"/image/{r['id']}",
             "prix": r["prix"],
             "devise": r["devise"],
-            "url_achat": r["url_achat"],
+            "url_achat": lien_affilie(r["url_achat"], r["source"], origine),
             "source": r["source"],
         }
         for r in reponse.data
     ]
+
+
+# ------------------------------------------------------------------- routes
 
 @app.get("/health")
 def sante():
@@ -81,7 +128,7 @@ def recherche_texte(q: str = Query(..., min_length=2), n: int = 10):
         v = ressources["model"].encode_text(
             ressources["tokenizer"]([q]), normalize=True
         )
-    return {"requete": q, "resultats": chercher(v[0], n)}
+    return {"requete": q, "resultats": chercher(v[0], n, origine="texte")}
 
 
 @app.post("/search/image")
@@ -94,7 +141,7 @@ async def recherche_image(fichier: UploadFile = File(...), n: int = 10):
     entree = ressources["preprocess"](image).unsqueeze(0)
     with torch.no_grad():
         v = ressources["model"].encode_image(entree, normalize=True)
-    return {"requete": fichier.filename, "resultats": chercher(v[0], n)}
+    return {"requete": fichier.filename, "resultats": chercher(v[0], n, origine="photo")}
 
 
 @app.get("/image/{item_id}")
@@ -105,9 +152,9 @@ def image_produit(item_id: str):
     if not chemin.is_file():
         raise HTTPException(404, "Image introuvable")
     return FileResponse(chemin, media_type="image/jpeg")
-JETON_EBAY = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
-URL_EBAY = os.environ.get("EBAY_ENDPOINT_URL", "")
 
+
+# --------------------------------------------------- conformité eBay (RGPD)
 
 @app.get("/ebay/deletion")
 def ebay_validation(challenge_code: str):
@@ -125,23 +172,14 @@ async def ebay_notification(request: Request):
     print("Notification eBay :", donnees.get("metadata", {}).get("topic"))
     return Response(status_code=204)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://dressme-production-58cd.up.railway.app",
-        "http://localhost:8000",
-    ],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+# -------------------------------------------------------------------- pages
+
 @app.get("/a-propos")
 def page_a_propos():
     return FileResponse("web/a-propos.html", media_type="text/html")
 
 
-
 @app.get("/")
 def page_accueil():
     return FileResponse("web/index.html", media_type="text/html")
-
-
