@@ -18,10 +18,13 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from supabase import create_client
 
+from attributs_requete import attributs_de_la_requete, preparer, reclasser
+
 # ---------------------------------------------------------------- réglages
 
 MODELE = "hf-hub:Marqo/marqo-fashionSigLIP"
 CATALOGUE = Path("data/catalogue")
+FACTEUR_CANDIDATS = 5          # on demande 5× plus de résultats, puis on reclasse
 
 JETON_EBAY = os.environ.get("EBAY_VERIFICATION_TOKEN", "")
 URL_EBAY = os.environ.get("EBAY_ENDPOINT_URL", "")
@@ -47,9 +50,12 @@ async def cycle_de_vie(app: FastAPI):
     print("Chargement du modèle...")
     model, _, preprocess = open_clip.create_model_and_transforms(MODELE)
     model.eval()
+    tokenizer = open_clip.get_tokenizer(MODELE)
+
     ressources["model"] = model
     ressources["preprocess"] = preprocess
-    ressources["tokenizer"] = open_clip.get_tokenizer(MODELE)
+    ressources["tokenizer"] = tokenizer
+    ressources["attributs"] = preparer(model, tokenizer)
     ressources["sb"] = create_client(
         os.environ["SUPABASE_URL"], os.environ["SUPABASE_ANON_KEY"]
     )
@@ -58,7 +64,7 @@ async def cycle_de_vie(app: FastAPI):
     ressources.clear()
 
 
-app = FastAPI(title="DressMe API", version="0.3", lifespan=cycle_de_vie)
+app = FastAPI(title="DressMe API", version="0.4", lifespan=cycle_de_vie)
 
 app.add_middleware(
     CORSMiddleware,
@@ -98,22 +104,28 @@ def lien_affilie(url, source: str, origine: str):
 
 
 def chercher(vecteur, n: int, origine: str = "web"):
-    """Interroge la base vectorielle et met en forme les résultats."""
-    reponse = (
+    """Recherche vectorielle, puis reclassement selon les attributs devinés."""
+    brut = (
         ressources["sb"]
         .rpc("chercher_produits", {
             "requete": vecteur.tolist(),
-            "n": n,
+            "n": n * FACTEUR_CANDIDATS,
             "achetables_seulement": True,
         })
         .execute()
-    )
-    return [
+    ).data
+
+    attendus = attributs_de_la_requete(vecteur.numpy(), ressources["attributs"])
+    retenus = reclasser(brut, attendus, n)
+
+    return attendus, [
         {
             "id": r["id"],
             "titre": r["titre"],
             "categorie": r["categorie"],
             "famille": r.get("famille"),
+            "couleur": r.get("couleur_img"),
+            "longueur": r.get("longueur_img"),
             "score": round(r["score"], 4),
             "image": r["url_image"] or f"/image/{r['id']}",
             "prix": r["prix"],
@@ -121,7 +133,7 @@ def chercher(vecteur, n: int, origine: str = "web"):
             "url_achat": lien_affilie(r["url_achat"], r["source"], origine),
             "source": r["source"],
         }
-        for r in reponse.data
+        for r in retenus
     ]
 
 
@@ -142,13 +154,13 @@ def recherche_texte(
         v = ressources["model"].encode_text(
             ressources["tokenizer"]([q]), normalize=True
         )
-    resultats = chercher(v[0], n, origine="texte")
+    attendus, resultats = chercher(v[0], n, origine="texte")
     taches.add_task(journaliser, "recherches", {
         "type": "texte",
         "requete": q[:200],
         "nb_resultats": len(resultats),
     })
-    return {"requete": q, "resultats": resultats}
+    return {"requete": q, "attributs": attendus, "resultats": resultats}
 
 
 @app.post("/search/image")
@@ -166,13 +178,13 @@ async def recherche_image(
     with torch.no_grad():
         v = ressources["model"].encode_image(entree, normalize=True)
 
-    resultats = chercher(v[0], n, origine="photo")
+    attendus, resultats = chercher(v[0], n, origine="photo")
     taches.add_task(journaliser, "recherches", {
         "type": "photo",
         "requete": None,
         "nb_resultats": len(resultats),
     })
-    return {"requete": fichier.filename, "resultats": resultats}
+    return {"requete": fichier.filename, "attributs": attendus, "resultats": resultats}
 
 
 @app.post("/clic")

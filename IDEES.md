@@ -85,3 +85,14 @@ vraie réflexion sur la vie privée. Probablement à écarter.
 | Date | Précision catégorielle @10 | Note |
 |---|---|---|
 | | | référence à établir avec `evaluer.py` |
+
+## Mesures
+
+| Date | Catégorie @10 | Couleur (titres) @10 | Note |
+|---|---|---|---|
+| 19/09 | 59,7 % | — | référence, échantillon déséquilibré (72,9 % trompeur) |
+| 19/09 | 60,1 % | 46,6 % | échantillon équilibré, sans reclassement |
+| 19/09 | 60,0 % | 50,3 % | avec reclassement par attributs — **déployé** |
+
+Prédiction de la couleur d'une requête : 75 %.
+Plafond de l'approche par attributs zéro-shot : le prédicteur lui-même.
