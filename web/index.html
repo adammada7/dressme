@@ -3,135 +3,304 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f11">
 <title>DressMe</title>
 <style>
-  :root { --fond:#fff; --texte:#111; --gris:#8a8a8e; --bord:#e5e5ea; --actif:#111; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body {
-    margin:0; font:16px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
-    background:var(--fond); color:var(--texte); padding-bottom:76px;
+  :root {
+    --fond:#ffffff; --surface:#fafafa; --texte:#111113; --doux:#8a8a90;
+    --bord:#e6e6ea; --actif:#111113; --contraste:#ffffff;
+    --rayon:14px;
   }
-  header { padding:20px 16px 12px; border-bottom:1px solid var(--bord); }
-  header h1 { margin:0; font-size:22px; letter-spacing:-.4px; }
-  main { padding:16px; }
-  .onglet { display:none; }
-  .onglet.visible { display:block; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fond:#0f0f11; --surface:#17171a; --texte:#f2f2f4; --doux:#8e8e96;
+      --bord:#2a2a30; --actif:#f2f2f4; --contraste:#0f0f11;
+    }
+  }
 
-  .zone {
-    border:2px dashed var(--bord); border-radius:14px; padding:36px 16px;
-    text-align:center; color:var(--gris); cursor:pointer;
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html { -webkit-text-size-adjust:100%; }
+  body {
+    margin:0; background:var(--fond); color:var(--texte);
+    font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    padding-bottom:calc(70px + env(safe-area-inset-bottom));
   }
-  .zone:active { background:#fafafa; }
+
+  /* ---------- en-tête ---------- */
+  header {
+    position:sticky; top:0; z-index:10;
+    background:var(--fond); border-bottom:1px solid var(--bord);
+    padding:14px 18px calc(14px + env(safe-area-inset-top)) 18px;
+    padding-top:calc(14px + env(safe-area-inset-top));
+  }
+  header h1 {
+    margin:0; font-size:20px; font-weight:650; letter-spacing:-.3px;
+    display:flex; align-items:center; gap:8px;
+  }
+  header h1 svg { width:20px; height:20px; flex:none; }
+  header p { margin:3px 0 0; font-size:13px; color:var(--doux); }
+
+  main { padding:18px; max-width:900px; margin:0 auto; }
+  .onglet { display:none; }
+  .onglet.visible { display:block; animation:apparait .18s ease; }
+  @keyframes apparait { from { opacity:0; transform:translateY(4px); } }
+
+  /* ---------- zone photo ---------- */
+  .zone {
+    display:block; border:1.5px dashed var(--bord); border-radius:var(--rayon);
+    padding:34px 18px; text-align:center; color:var(--doux); cursor:pointer;
+    background:var(--surface); transition:border-color .15s, background .15s;
+  }
+  .zone:active { border-color:var(--actif); }
+  .zone strong { display:block; color:var(--texte); font-weight:600; margin-bottom:4px; }
+  .zone span { font-size:13px; }
   input[type=file] { display:none; }
 
-  .champ { display:flex; gap:8px; }
-  .champ input {
-    flex:1; padding:13px 14px; font-size:16px;
-    border:1px solid var(--bord); border-radius:12px; outline:none;
+  .apercu { margin-top:16px; text-align:center; }
+  .apercu img {
+    max-height:200px; max-width:100%; border-radius:var(--rayon);
+    border:1px solid var(--bord);
   }
+  .apercu button {
+    display:block; margin:10px auto 0; padding:7px 14px; font-size:13px;
+    background:none; border:1px solid var(--bord); border-radius:999px;
+    color:var(--texte); cursor:pointer;
+  }
+
+  /* ---------- recherche texte ---------- */
+  .champ { display:flex; gap:10px; }
+  .champ input {
+    flex:1; min-width:0; padding:13px 15px; font-size:16px;
+    color:var(--texte); background:var(--surface);
+    border:1px solid var(--bord); border-radius:var(--rayon); outline:none;
+  }
+  .champ input::placeholder { color:var(--doux); }
   .champ input:focus { border-color:var(--actif); }
   .champ button {
-    padding:13px 20px; font-size:16px; border:0; border-radius:12px;
-    background:var(--actif); color:#fff;
+    flex:none; padding:0 20px; font-size:15px; font-weight:600;
+    background:var(--actif); color:var(--contraste);
+    border:0; border-radius:var(--rayon); cursor:pointer;
+  }
+  .suggestions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .suggestions button {
+    padding:7px 13px; font-size:13px; color:var(--doux);
+    background:var(--surface); border:1px solid var(--bord);
+    border-radius:999px; cursor:pointer;
   }
 
-  #apercu { max-height:180px; border-radius:12px; margin:16px auto 0; display:block; }
-  .etat { color:var(--gris); font-size:14px; margin:18px 0 8px; }
+  /* ---------- états ---------- */
+  .etat { margin:20px 0 10px; font-size:13px; color:var(--doux); }
+  .etat.erreur { color:#d33; }
+  .vide {
+    margin-top:36px; text-align:center; color:var(--doux); font-size:14px;
+    line-height:1.7;
+  }
 
-  .grille { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:8px; }
-  @media (min-width:560px) { .grille { grid-template-columns:repeat(4,1fr); } }
-  .carte { border:1px solid var(--bord); border-radius:12px; overflow:hidden; }
-  .carte img { width:100%; aspect-ratio:1; object-fit:contain; background:#fff; display:block; }
-  .carte .info { padding:8px; font-size:12px; }
-  .carte .cat { color:var(--gris); text-transform:uppercase; font-size:10px; letter-spacing:.4px; }
-  .carte .titre { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .carte .prix { margin-top:4px; font-weight:600; font-size:14px; }
-  .carte .acheter { display:block; margin-top:8px; padding:7px; text-align:center;background:var(--actif); color:#fff; border-radius:8px;text-decoration:none; font-size:12px; font-weight:600;}
+  /* ---------- résultats ---------- */
+  .grille {
+    display:grid; gap:12px; margin-top:6px;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+  }
+  @media (min-width:600px) { .grille { grid-template-columns:repeat(3, minmax(0,1fr)); } }
+  @media (min-width:860px) { .grille { grid-template-columns:repeat(4, minmax(0,1fr)); } }
 
+  .carte {
+    border:1px solid var(--bord); border-radius:var(--rayon);
+    overflow:hidden; background:var(--fond); display:flex; flex-direction:column;
+  }
+  .carte .vignette { aspect-ratio:1; background:#fff; }
+  .carte .vignette img { width:100%; height:100%; object-fit:contain; display:block; }
+  .carte .infos { padding:10px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .carte .meta {
+    font-size:10px; letter-spacing:.5px; text-transform:uppercase; color:var(--doux);
+  }
+  .carte .titre {
+    font-size:13px; line-height:1.35; display:-webkit-box;
+    -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .carte .prix { font-size:15px; font-weight:650; margin-top:2px; }
+  .carte .acheter {
+    margin-top:auto; padding:9px; text-align:center; font-size:13px; font-weight:600;
+    background:var(--actif); color:var(--contraste);
+    border-radius:10px; text-decoration:none;
+  }
+
+  .squelette .vignette, .squelette .barre {
+    background:linear-gradient(90deg, var(--surface) 25%, var(--bord) 50%, var(--surface) 75%);
+    background-size:200% 100%; animation:brille 1.2s infinite;
+  }
+  .squelette .barre { height:11px; border-radius:4px; }
+  .squelette .barre.courte { width:55%; }
+  @keyframes brille { to { background-position:-200% 0; } }
+
+  /* ---------- pied de page ---------- */
+  footer { text-align:center; font-size:12px; color:var(--doux); margin:32px 0 8px; }
+  footer a { color:inherit; }
+
+  /* ---------- navigation ---------- */
   nav {
-    position:fixed; bottom:0; left:0; right:0; display:flex;
-    background:#fff; border-top:1px solid var(--bord);
+    position:fixed; bottom:0; left:0; right:0; z-index:10; display:flex;
+    background:color-mix(in srgb, var(--fond) 92%, transparent);
+    backdrop-filter:blur(12px);
+    border-top:1px solid var(--bord);
     padding-bottom:env(safe-area-inset-bottom);
   }
   nav button {
-    flex:1; border:0; background:none; padding:11px 4px 13px;
-    font-size:11px; color:var(--gris); display:flex; flex-direction:column; gap:3px; align-items:center;
+    flex:1; border:0; background:none; cursor:pointer;
+    padding:9px 4px 11px; font-size:10.5px; color:var(--doux);
+    display:flex; flex-direction:column; align-items:center; gap:4px;
   }
+  nav button svg { width:21px; height:21px; }
   nav button.actif { color:var(--actif); font-weight:600; }
-  nav .icone { font-size:20px; line-height:1; }
 </style>
 </head>
-<p style="text-align:center;font-size:12px;color:#8a8a8e;margin:24px 0 0">
-  <a href="/a-propos" style="color:inherit">À propos &amp; confidentialité</a>
-</p>
 <body>
 
-<header><h1>DressMe</h1></header>
+<header>
+  <h1>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="7"></circle>
+      <path d="M20 20l-4.6-4.6"></path>
+      <path d="M10.5 6.8v1.4M6.2 13.2l4.3-3.4 4.3 3.4H6.2z"></path>
+    </svg>
+    DressMe
+  </h1>
+  <p>Photographie un vêtement, trouve où l'acheter.</p>
+</header>
 
 <main>
+  <!-- ------------------------------ photo -->
   <section id="tab-photo" class="onglet visible">
     <label class="zone" for="fichier">
-      Prendre une photo ou choisir une image
+      <strong>Prendre une photo</strong>
+      <span>ou choisir une image dans ta galerie</span>
     </label>
     <input type="file" id="fichier" accept="image/*">
-    <img id="apercu" hidden>
-    <p class="etat" id="etat-photo"></p>
+
+    <div class="apercu" id="apercu" hidden>
+      <img id="apercu-img" alt="">
+      <button type="button" id="changer">Changer de photo</button>
+    </div>
+
+    <p class="etat" id="etat-photo" hidden></p>
     <div class="grille" id="res-photo"></div>
+    <p class="vide" id="vide-photo">
+      Prends en photo une pièce que tu portes,<br>ou une image trouvée en ligne.
+    </p>
   </section>
 
+  <!-- ------------------------------ texte -->
   <section id="tab-texte" class="onglet">
     <form class="champ" id="form-texte">
-      <input id="requete" placeholder="a black leather jacket" autocomplete="off">
+      <input id="requete" placeholder="a black leather jacket" autocomplete="off"
+             autocapitalize="off" spellcheck="false">
       <button type="submit">Chercher</button>
     </form>
-    <p class="etat" id="etat-texte"></p>
+    <div class="suggestions" id="suggestions"></div>
+
+    <p class="etat" id="etat-texte" hidden></p>
     <div class="grille" id="res-texte"></div>
+    <p class="vide" id="vide-texte">
+      Décris ce que tu cherches.<br>Les résultats sont meilleurs en anglais.
+    </p>
   </section>
 
+  <!-- ------------------------------ à venir -->
   <section id="tab-tenues" class="onglet">
-    <p class="etat">Composition de tenues — bientôt.</p>
+    <p class="vide">Composition de tenues<br><small>Bientôt disponible.</small></p>
   </section>
 
   <section id="tab-essayage" class="onglet">
-    <p class="etat">Essayage virtuel — bientôt.</p>
+    <p class="vide">Essayage virtuel<br><small>Bientôt disponible.</small></p>
   </section>
+
+  <footer>
+    <a href="/a-propos">À propos &amp; confidentialité</a><br>
+    Certains liens sont affiliés.
+  </footer>
 </main>
 
 <nav>
-  <button data-cible="photo" class="actif"><span class="icone">◎</span>Photo</button>
-  <button data-cible="texte"><span class="icone">⌕</span>Recherche</button>
-  <button data-cible="tenues"><span class="icone">▦</span>Tenues</button>
-  <button data-cible="essayage"><span class="icone">☺</span>Essayage</button>
+  <button data-cible="photo" class="actif">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5h3l1.5-2.5h9L18 8.5h3v11H3z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+    Photo
+  </button>
+  <button data-cible="texte">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.4-4.4"/></svg>
+    Recherche
+  </button>
+  <button data-cible="tenues">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+    Tenues
+  </button>
+  <button data-cible="essayage">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+         stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6.5" r="3"/><path d="M5 21v-3a7 7 0 0114 0v3"/></svg>
+    Essayage
+  </button>
 </nav>
 
 <script>
-const API = "";   // même origine que la page
+const API = "";
+const EXEMPLES = ["black leather jacket", "white sneakers", "beige trench coat",
+                  "blue denim shorts", "red summer dress"];
 
-// --- Onglets ---------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+
+// ---------- onglets ----------
 document.querySelectorAll("nav button").forEach(bouton => {
   bouton.onclick = () => {
     document.querySelectorAll("nav button").forEach(b => b.classList.remove("actif"));
     document.querySelectorAll(".onglet").forEach(o => o.classList.remove("visible"));
     bouton.classList.add("actif");
-    document.getElementById("tab-" + bouton.dataset.cible).classList.add("visible");
+    $("tab-" + bouton.dataset.cible).classList.add("visible");
+    window.scrollTo({ top: 0 });
   };
 });
 
-// --- Affichage des résultats ----------------------------------------
+// ---------- suggestions ----------
+EXEMPLES.forEach(mot => {
+  const b = document.createElement("button");
+  b.textContent = mot;
+  b.onclick = () => { $("requete").value = mot; $("form-texte").requestSubmit(); };
+  $("suggestions").appendChild(b);
+});
+
+// ---------- rendu ----------
+function squelettes(conteneur, n = 8) {
+  conteneur.innerHTML = Array.from({ length: n }, () => `
+    <div class="carte squelette">
+      <div class="vignette"></div>
+      <div class="infos"><div class="barre courte"></div><div class="barre"></div></div>
+    </div>`).join("");
+}
+
+function echapper(t) {
+  return (t || "").replace(/[&<>"]/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
 function afficher(conteneur, resultats) {
+  if (!resultats.length) { conteneur.innerHTML = ""; return; }
   conteneur.innerHTML = resultats.map(r => {
+    const src = r.image.startsWith("http") ? r.image : API + r.image;
     const prix = r.prix
       ? `${Number(r.prix).toFixed(2)} ${r.devise === "EUR" ? "€" : (r.devise || "")}`
       : "";
     const lien = r.url_achat
-      ? `<a class="acheter" href="${r.url_achat}" target="_blank" rel="noopener">Acheter</a>`
+      ? `<a class="acheter" href="${echapper(r.url_achat)}" target="_blank"
+            rel="sponsored noopener">Acheter</a>`
       : "";
     return `
       <div class="carte">
-        <img src="${r.image.startsWith("http") ? r.image : API + r.image}" loading="lazy" alt="">
-        <div class="info">
-          <div class="cat">${r.categorie} · ${r.score.toFixed(2)}</div>
-          <div class="titre">${r.titre || "&nbsp;"}</div>
+        <div class="vignette"><img src="${echapper(src)}" loading="lazy" alt=""></div>
+        <div class="infos">
+          <div class="meta">${echapper(r.categorie)} · ${r.score.toFixed(2)}</div>
+          <div class="titre">${echapper(r.titre) || "&nbsp;"}</div>
           ${prix ? `<div class="prix">${prix}</div>` : ""}
           ${lien}
         </div>
@@ -139,53 +308,61 @@ function afficher(conteneur, resultats) {
   }).join("");
 }
 
-// --- Recherche par image --------------------------------------------
-const champFichier = document.getElementById("fichier");
-champFichier.onchange = async () => {
-  const fichier = champFichier.files[0];
+async function lancer({ url, options, etat, grille, vide, libelle }) {
+  vide.hidden = true;
+  etat.hidden = false;
+  etat.className = "etat";
+  etat.textContent = "Recherche en cours…";
+  squelettes(grille);
+
+  try {
+    const reponse = await fetch(url, options);
+    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
+    const data = await reponse.json();
+    const n = data.resultats.length;
+    etat.textContent = n ? `${n} pièces similaires ${libelle}` : "Aucun résultat.";
+    afficher(grille, data.resultats);
+  } catch (erreur) {
+    etat.className = "etat erreur";
+    etat.textContent = "Erreur : " + erreur.message;
+    grille.innerHTML = "";
+  }
+}
+
+// ---------- recherche par image ----------
+$("fichier").onchange = () => {
+  const fichier = $("fichier").files[0];
   if (!fichier) return;
 
-  const apercu = document.getElementById("apercu");
-  apercu.src = URL.createObjectURL(fichier);
-  apercu.hidden = false;
-
-  const etat = document.getElementById("etat-photo");
-  etat.textContent = "Recherche en cours…";
-  document.getElementById("res-photo").innerHTML = "";
+  $("apercu-img").src = URL.createObjectURL(fichier);
+  $("apercu").hidden = false;
 
   const donnees = new FormData();
   donnees.append("fichier", fichier);
 
-  try {
-    const reponse = await fetch(`${API}/search/image?n=12`, { method:"POST", body:donnees });
-    if (!reponse.ok) throw new Error(await reponse.text());
-    const data = await reponse.json();
-    etat.textContent = `${data.resultats.length} pièces similaires`;
-    afficher(document.getElementById("res-photo"), data.resultats);
-  } catch (erreur) {
-    etat.textContent = "Erreur : " + erreur.message;
-  }
+  lancer({
+    url: `${API}/search/image?n=12`,
+    options: { method: "POST", body: donnees },
+    etat: $("etat-photo"), grille: $("res-photo"), vide: $("vide-photo"),
+    libelle: "",
+  });
 };
 
-// --- Recherche par texte ---------------------------------------------
-document.getElementById("form-texte").onsubmit = async evenement => {
+$("changer").onclick = () => $("fichier").click();
+
+// ---------- recherche par texte ----------
+$("form-texte").onsubmit = evenement => {
   evenement.preventDefault();
-  const q = document.getElementById("requete").value.trim();
+  const q = $("requete").value.trim();
   if (q.length < 2) return;
+  $("requete").blur();
 
-  const etat = document.getElementById("etat-texte");
-  etat.textContent = "Recherche en cours…";
-  document.getElementById("res-texte").innerHTML = "";
-
-  try {
-    const reponse = await fetch(`${API}/search/text?q=${encodeURIComponent(q)}&n=12`);
-    if (!reponse.ok) throw new Error(await reponse.text());
-    const data = await reponse.json();
-    etat.textContent = `${data.resultats.length} résultats pour « ${q} »`;
-    afficher(document.getElementById("res-texte"), data.resultats);
-  } catch (erreur) {
-    etat.textContent = "Erreur : " + erreur.message;
-  }
+  lancer({
+    url: `${API}/search/text?q=${encodeURIComponent(q)}&n=12`,
+    options: {},
+    etat: $("etat-texte"), grille: $("res-texte"), vide: $("vide-texte"),
+    libelle: `pour « ${q} »`,
+  });
 };
 </script>
 </body>
