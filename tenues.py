@@ -180,15 +180,35 @@ def piece_de_photo(vecteur, famille=None, couleur=None, genre="unisexe") -> dict
     }
 
 
+def _interroger(sb, v, famille, genre, combien):
+    """Un appel à la recherche vectorielle, ou None si la base a renoncé."""
+    try:
+        return sb.rpc("chercher_produits", {
+            "requete": v.tolist(),
+            "n": combien,
+            "achetables_seulement": True,
+            "famille_voulue": famille,
+            "genre_voulu": None if genre == "unisexe" else genre,
+        }).execute().data or []
+    except Exception as erreur:
+        if "57014" in str(erreur) or "timeout" in str(erreur).lower():
+            return None
+        raise
+
+
 def _candidats(sb, v, famille: str, genre: str, exclus: set,
                style=None, sous_familles_prises=frozenset()):
-    reponse = sb.rpc("chercher_produits", {
-        "requete": v.tolist(),
-        "n": CANDIDATS + len(exclus),
-        "achetables_seulement": True,
-        "famille_voulue": famille,
-        "genre_voulu": None if genre == "unisexe" else genre,
-    }).execute().data or []
+    # Une recherche vectorielle filtrée peut dépasser le délai autorisé par
+    # Supabase. Plutôt que de faire échouer toute la tenue, on réessaie en
+    # demandant moins, puis on renonce à cet emplacement seulement.
+    reponse = _interroger(sb, v, famille, genre, CANDIDATS + len(exclus))
+    if reponse is None:
+        print(f"  recherche trop lente pour « {famille} », "
+              f"nouvel essai plus court")
+        reponse = _interroger(sb, v, famille, genre, 10)
+    if reponse is None:
+        print(f"  emplacement « {famille} » abandonné (base trop lente)")
+        return []
 
     restants = [r for r in reponse if r["id"] not in exclus]
 
@@ -246,13 +266,19 @@ def avec_qualite_photo(sb, candidats):
         return candidats
 
     identifiants = [r["id"] for r in candidats]
-    try:
-        lignes = (sb.table("attributs").select("id, fond_clair")
-                  .in_("id", identifiants).execute()).data or []
-    except Exception:
-        return candidats   # colonne absente : on continue sans
+    qualites = {}
+    # Par paquets : une liste de cent identifiants dans l'URL finirait par
+    # se faire refuser, et l'échec serait silencieux.
+    for debut in range(0, len(identifiants), 60):
+        try:
+            lignes = (sb.table("attributs").select("id, fond_clair")
+                      .in_("id", identifiants[debut:debut + 60])
+                      .execute()).data or []
+        except Exception as erreur:
+            print(f"qualité photo non lue ({str(erreur)[:80]})")
+            return candidats
+        qualites.update({l["id"]: l.get("fond_clair") for l in lignes})
 
-    qualites = {l["id"]: l.get("fond_clair") for l in lignes}
     for r in candidats:
         r["fond_clair"] = qualites.get(r["id"])
     return candidats

@@ -4,6 +4,7 @@ import hashlib
 import io
 import os
 import time
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -15,7 +16,7 @@ from fastapi import (
     BackgroundTasks, FastAPI, File, HTTPException, Query, Request, Response, UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 from supabase import create_client
 
@@ -92,6 +93,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def toute_erreur(request: Request, erreur: Exception):
+    """Renvoie la cause au client au lieu d'un 500 muet.
+
+    Sans ça, la seule trace est dans le terminal du serveur — inaccessible
+    quand l'application tourne sur Railway et qu'on teste depuis un
+    téléphone. Le message est court et ne révèle ni chemin ni requête SQL.
+    """
+    trace = traceback.format_exc()
+    print(f"\n--- ERREUR sur {request.method} {request.url.path}\n{trace}",
+          flush=True)
+
+    derniere = trace.strip().splitlines()[-1] if trace else str(erreur)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"{type(erreur).__name__}: {str(erreur)[:200]}",
+                 "ou": request.url.path,
+                 "derniere_ligne": derniere[:200]},
+    )
 
 
 # ---------------------------------------------------------------- fonctions

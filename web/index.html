@@ -402,6 +402,18 @@ const EXEMPLES = ["black leather jacket", "white sneakers", "beige trench coat",
 
 const $ = (id) => document.getElementById(id);
 
+// Le serveur renvoie la cause dans le corps de la réponse : on la montre
+// plutôt qu'un simple numéro de statut, qui n'apprend rien à personne.
+async function lireReponse(reponse) {
+  if (reponse.ok) return reponse.json();
+  let detail = "";
+  try {
+    const corps = await reponse.json();
+    detail = corps.detail || corps.derniere_ligne || "";
+  } catch (erreur) { /* réponse sans corps JSON */ }
+  throw new Error(detail || `le serveur a répondu ${reponse.status}`);
+}
+
 // ---------- onglets ----------
 function activerOnglet(nom) {
   document.querySelectorAll("nav button").forEach(b =>
@@ -498,9 +510,7 @@ async function lancer({ url, options, etat, grille, vide, libelle }) {
   squelettes(grille);
 
   try {
-    const reponse = await fetch(url, options);
-    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
-    const data = await reponse.json();
+    const data = await lireReponse(await fetch(url, options));
     const n = data.resultats.length;
     etat.textContent = n ? `${n} pièces similaires ${libelle}` : "Aucun résultat.";
     afficher(grille, data.resultats);
@@ -863,10 +873,8 @@ async function composerTenue(produit_id) {
   const etat = preparerZoneTenues("Composition en cours…");
 
   try {
-    const reponse = await fetch(
-      `${API}/outfit/${encodeURIComponent(produit_id)}?${parametresTenue()}`);
-    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
-    rendreReponseTenues(etat, await reponse.json());
+    rendreReponseTenues(etat, await lireReponse(await fetch(
+      `${API}/outfit/${encodeURIComponent(produit_id)}?${parametresTenue()}`)));
   } catch (erreur) {
     etat.className = "etat erreur";
     etat.textContent = "Erreur : " + erreur.message;
@@ -888,10 +896,9 @@ async function composerDepuisPhoto(familleCorrigee) {
   donnees.append("fichier", fichierPhoto);
 
   try {
-    const reponse = await fetch(`${API}/outfit/image?${parametres}`,
-                                { method: "POST", body: donnees });
-    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
-    rendreReponseTenues(etat, await reponse.json());
+    rendreReponseTenues(etat, await lireReponse(await fetch(
+      `${API}/outfit/image?${parametres}`,
+      { method: "POST", body: donnees })));
   } catch (erreur) {
     etat.className = "etat erreur";
     etat.textContent = "Erreur : " + erreur.message;
@@ -928,10 +935,8 @@ $("form-tenue").onsubmit = async evenement => {
   const etat = preparerZoneTenues("Recherche des pièces de départ…");
 
   try {
-    const reponse = await fetch(
-      `${API}/search/text?q=${encodeURIComponent(q)}&n=12`);
-    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
-    const data = await reponse.json();
+    const data = await lireReponse(await fetch(
+      `${API}/search/text?q=${encodeURIComponent(q)}&n=12`));
 
     if (!data.resultats.length) {
       etat.textContent = "Aucune pièce ne correspond à cette description.";
