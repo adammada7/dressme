@@ -140,6 +140,26 @@
   .squelette .barre.courte { width:55%; }
   @keyframes brille { to { background-position:-200% 0; } }
 
+  /* ---------- réglages des tenues ---------- */
+  .reglages { display:flex; flex-direction:column; gap:14px; margin-bottom:18px; }
+  .reglage { display:flex; flex-direction:column; gap:7px; }
+  .etiquette {
+    font-size:10.5px; letter-spacing:.6px; text-transform:uppercase;
+    color:var(--doux); font-weight:600;
+  }
+  .choix { display:flex; flex-wrap:wrap; gap:7px; }
+  .choix button {
+    padding:7px 13px; font-size:13px; color:var(--doux); cursor:pointer;
+    background:var(--surface); border:1px solid var(--bord); border-radius:999px;
+    transition:background .12s, color .12s, border-color .12s;
+  }
+  .choix button.actif {
+    background:var(--actif); color:var(--contraste); border-color:var(--actif);
+    font-weight:600;
+  }
+  .zone.petite { padding:18px; margin-top:14px; }
+  .zone.petite strong { font-size:14px; }
+
   /* ---------- tenues ---------- */
   .aide { margin:12px 2px 0; font-size:13px; color:var(--doux); line-height:1.6; }
   .depart {
@@ -162,7 +182,40 @@
   .tenue-entete h3 { margin:0; font-size:14px; font-weight:650; }
   .tenue-entete .total { font-size:14px; font-weight:650; white-space:nowrap; }
   .tenue-entete .harmonie { font-size:11px; color:var(--doux); font-weight:400; }
+  .badge-style {
+    display:inline-block; padding:3px 9px; margin-right:7px;
+    font-size:10.5px; letter-spacing:.5px; text-transform:uppercase;
+    font-weight:700; border-radius:999px;
+    background:var(--actif); color:var(--contraste);
+  }
+  .carte { position:relative; }
+  .carte .fleches {
+    position:absolute; top:0; left:0; right:0; display:flex;
+    justify-content:space-between; pointer-events:none;
+    aspect-ratio:1; align-items:center;
+  }
+  .carte .fleches button {
+    pointer-events:auto; width:30px; height:44px; border:0; cursor:pointer;
+    font-size:17px; line-height:1; color:var(--texte);
+    background:color-mix(in srgb, var(--fond) 78%, transparent);
+    backdrop-filter:blur(3px);
+  }
+  .carte .fleches button:first-child { border-radius:0 8px 8px 0; }
+  .carte .fleches button:last-child  { border-radius:8px 0 0 8px; }
+  .carte.occupee { opacity:.55; }
+
+  /* ---------- choix de la pièce de départ ---------- */
+  #choix-depart { max-width:260px; margin:0 auto; }
+  #choix-depart .rang {
+    margin-top:9px; text-align:center; font-size:12px; color:var(--doux);
+  }
   .carte.pivot { border-color:var(--actif); border-width:1.5px; }
+  .correction {
+    margin-top:10px; padding:11px 12px; border:1px solid var(--bord);
+    border-radius:var(--rayon); background:var(--surface);
+  }
+  .correction p { margin:0 0 8px; font-size:12.5px; color:var(--doux); }
+  .correction .choix button { font-size:12px; padding:6px 11px; }
 
   /* ---------- pied de page ---------- */
   footer { text-align:center; font-size:12px; color:var(--doux); margin:32px 0 8px; }
@@ -260,14 +313,43 @@ document.addEventListener("click", (evenement) => {
 
   <!-- ------------------------------ tenues -->
   <section id="tab-tenues" class="onglet">
+    <div class="reglages">
+      <div class="reglage">
+        <span class="etiquette">Coupe</span>
+        <div class="choix" id="choix-genre">
+          <button type="button" data-genre="homme">Homme</button>
+          <button type="button" data-genre="femme">Femme</button>
+          <button type="button" data-genre="unisexe" class="actif">Indifférent</button>
+        </div>
+      </div>
+      <div class="reglage">
+        <span class="etiquette">À compléter</span>
+        <div class="choix" id="choix-emplacements">
+          <button type="button" data-emplacement="hauts" class="actif">Haut</button>
+          <button type="button" data-emplacement="bas" class="actif">Bas</button>
+          <button type="button" data-emplacement="vestes">Veste</button>
+          <button type="button" data-emplacement="chaussures" class="actif">Chaussures</button>
+          <button type="button" data-emplacement="accessoires">Accessoire</button>
+        </div>
+      </div>
+    </div>
+
     <form class="champ" id="form-tenue">
       <input id="requete-tenue" placeholder="a blue denim jacket" autocomplete="off"
              autocapitalize="none" autocorrect="off" enterkeyhint="search">
       <button type="submit">Composer</button>
     </form>
+
+    <label class="zone petite" for="photo-tenue">
+      <strong>Partir d'une photo</strong>
+      <span>compose autour d'un vêtement que tu possèdes déjà</span>
+    </label>
+    <input type="file" id="photo-tenue" accept="image/*">
+
     <p class="aide">
-      Décris une pièce, ou appuie sur « Composer une tenue » sous n'importe quel
-      résultat de recherche.
+      Décris une pièce pour choisir ton point de départ, ou pars d'une photo.
+      Le bouton « Composer une tenue » marche aussi sous n'importe quel
+      résultat de l'onglet Recherche.
     </p>
 
     <p class="etat" id="etat-tenues" hidden></p>
@@ -355,7 +437,11 @@ function echapper(t) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+let apercuPhoto = null;    // URL locale de la photo servant de pièce de départ
+let fichierPhoto = null;   // la photo elle-même, pour recomposer après correction
+
 function source(r) {
+  if (r.source === "photo" && apercuPhoto) return apercuPhoto;
   return r.image.startsWith("http") ? r.image : API + r.image;
 }
 
@@ -365,7 +451,7 @@ function prixLisible(r) {
   return `${Number(r.prix).toFixed(2)} ${symbole}`.trim();
 }
 
-function carte(r, { pivot = false, legende = null } = {}) {
+function carte(r, { pivot = false, legende = null, remplacable = false } = {}) {
   const prix = prixLisible(r);
   const lien = r.url_achat
     ? `<a class="acheter" href="${echapper(r.url_achat)}" target="_blank"
@@ -377,9 +463,18 @@ function carte(r, { pivot = false, legende = null } = {}) {
   const meta = legende !== null ? legende
     : `${r.categorie || ""}${r.score != null ? " · " + r.score.toFixed(2) : ""}`;
 
+  const fleches = remplacable ? `
+      <div class="fleches">
+        <button type="button" data-sens="-1" aria-label="Pièce précédente">‹</button>
+        <button type="button" data-sens="1" aria-label="Pièce suivante">›</button>
+      </div>` : "";
+
   return `
-    <div class="carte${pivot ? " pivot" : ""}">
-      <div class="vignette"><img src="${echapper(source(r))}" loading="lazy" alt=""></div>
+    <div class="carte${pivot ? " pivot" : ""}"
+         data-id="${echapper(r.id)}"
+         data-prix="${r.prix ? Number(r.prix) : 0}"
+         data-emplacement="${echapper(r.famille || "")}">
+      <div class="vignette"><img src="${echapper(source(r))}" loading="lazy" alt="">${fleches}</div>
       <div class="infos">
         <div class="meta">${echapper(meta)}</div>
         <div class="titre">${echapper(r.titre) || "&nbsp;"}</div>
@@ -452,27 +547,112 @@ $("form-texte").onsubmit = evenement => {
   });
 };
 
+// ---------- réglages mémorisés ----------
+function lirePreference(cle, defaut) {
+  try {
+    const brut = localStorage.getItem(cle);
+    return brut === null ? defaut : JSON.parse(brut);
+  } catch (erreur) { return defaut; }
+}
+
+function ecrirePreference(cle, valeur) {
+  try { localStorage.setItem(cle, JSON.stringify(valeur)); }
+  catch (erreur) { /* navigation privée : on continue sans mémoriser */ }
+}
+
+const genreChoisi = lirePreference("dressme.genre", "unisexe");
+document.querySelectorAll("#choix-genre button").forEach(b =>
+  b.classList.toggle("actif", b.dataset.genre === genreChoisi));
+
+const emplacementsChoisis = lirePreference(
+  "dressme.emplacements", ["hauts", "bas", "chaussures"]);
+document.querySelectorAll("#choix-emplacements button").forEach(b =>
+  b.classList.toggle("actif", emplacementsChoisis.includes(b.dataset.emplacement)));
+
+// Un seul genre à la fois.
+document.querySelectorAll("#choix-genre button").forEach(bouton => {
+  bouton.onclick = () => {
+    document.querySelectorAll("#choix-genre button").forEach(b =>
+      b.classList.remove("actif"));
+    bouton.classList.add("actif");
+    ecrirePreference("dressme.genre", bouton.dataset.genre);
+  };
+});
+
+// Les emplacements se cochent et se décochent librement.
+document.querySelectorAll("#choix-emplacements button").forEach(bouton => {
+  bouton.onclick = () => {
+    bouton.classList.toggle("actif");
+    ecrirePreference("dressme.emplacements", emplacementsActifs());
+  };
+});
+
+function genreActif() {
+  const bouton = document.querySelector("#choix-genre button.actif");
+  return bouton ? bouton.dataset.genre : "unisexe";
+}
+
+function emplacementsActifs() {
+  return Array.from(
+    document.querySelectorAll("#choix-emplacements button.actif"),
+    b => b.dataset.emplacement);
+}
+
+function parametresTenue() {
+  const parametres = new URLSearchParams({ n: "3", genre: genreActif() });
+  const emplacements = emplacementsActifs();
+  if (emplacements.length) parametres.set("emplacements", emplacements.join(","));
+  return parametres;
+}
+
 // ---------- tenues ----------
 function afficherTenues(depart, tenues) {
-  const entete = `
+const NOMS_FAMILLE = {
+  hauts: "Haut", bas: "Bas", robes: "Robe",
+  vestes: "Veste", chaussures: "Chaussures", accessoires: "Accessoire",
+};
+
+function barreCorrection(famille) {
+  const boutons = Object.entries(NOMS_FAMILLE).map(([cle, nom]) =>
+    `<button type="button" data-famille="${cle}"${cle === famille ? ' class="actif"' : ""}>${nom}</button>`
+  ).join("");
+  const constat = famille
+    ? `Pièce reconnue comme : <strong>${NOMS_FAMILLE[famille] || famille}</strong>.`
+    : "Je n'ai pas reconnu le type de pièce.";
+  return `
+    <div class="correction">
+      <p>${constat} Si c'est faux, corrige — la tenue sera recomposée.</p>
+      <div class="choix" id="correction-famille">${boutons}</div>
+    </div>`;
+}
+
+function afficherDepart(depart) {
+  const origine = depart.source === "photo" ? "Ta photo" : "Pièce de départ";
+  const famille = NOMS_FAMILLE[depart.famille] || depart.famille || "type inconnu";
+  return `
     <div class="depart">
       <img src="${echapper(source(depart))}" alt="">
       <div>
-        <div class="meta">Pièce de départ · ${echapper(depart.famille || "")}</div>
+        <div class="meta">${origine} · ${echapper(famille)}</div>
         <div class="titre">${echapper(depart.titre) || "&nbsp;"}</div>
       </div>
     </div>`;
+}
 
   const blocs = tenues.map((tenue, index) => {
     const pieces = tenue.pieces.map(p => carte(p, {
       pivot: p.id === depart.id,
+      remplacable: p.id !== depart.id && !!p.famille,
       legende: [p.famille, p.couleur].filter(Boolean).join(" · "),
     })).join("");
 
+    const badge = tenue.style
+      ? `<span class="badge-style">${echapper(tenue.style)}</span>` : "";
+
     return `
-      <div class="tenue">
+      <div class="tenue" data-style="${echapper(tenue.style || "")}">
         <div class="tenue-entete">
-          <h3>Tenue ${index + 1}
+          <h3>${badge}Tenue ${index + 1}
             <span class="harmonie">${tenue.pieces.length} pièces</span></h3>
           <span class="total">${tenue.total.toFixed(2)} €</span>
         </div>
@@ -480,38 +660,255 @@ function afficherTenues(depart, tenues) {
       </div>`;
   }).join("");
 
-  $("res-tenues").innerHTML = entete + blocs;
+  $("res-tenues").innerHTML = afficherDepart(depart)
+    + (depart.source === "photo" ? barreCorrection(depart.famille) : "")
+    + blocs;
+
+  document.querySelectorAll("#correction-famille button").forEach(bouton => {
+    bouton.onclick = () => composerDepuisPhoto(bouton.dataset.famille);
+  });
 }
 
-async function composerTenue(produit_id) {
-  activerOnglet("tenues");
+function emplacementsManquants() {
+  if (emplacementsActifs().length) return false;
+  preparerZoneTenues("Coche au moins un emplacement à compléter.");
+  return true;
+}
 
+function preparerZoneTenues(message) {
+  activerOnglet("tenues");
   const etat = $("etat-tenues");
   $("vide-tenues").hidden = true;
   etat.hidden = false;
   etat.className = "etat";
-  etat.textContent = "Composition en cours…";
+  etat.textContent = message;
   $("res-tenues").innerHTML = "";
+  return etat;
+}
 
-  try {
-    const reponse = await fetch(`${API}/outfit/${encodeURIComponent(produit_id)}?n=3`);
-    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
-    const data = await reponse.json();
+function rendreReponseTenues(etat, data) {
+  if (!data.tenues || !data.tenues.length) {
+    etat.textContent = "Aucune tenue trouvée avec ces réglages. "
+      + "Essaie d'ajouter un emplacement ou de passer la coupe sur Indifférent.";
+    // Même sans tenue, on montre ce que l'app a cru voir : c'est souvent là
+    // qu'est l'erreur, et l'utilisateur peut la corriger tout de suite.
+    if (data.depart === "photo") {
+      $("res-tenues").innerHTML = barreCorrection(data.famille_retenue || null);
+      document.querySelectorAll("#correction-famille button").forEach(bouton => {
+        bouton.onclick = () => composerDepuisPhoto(bouton.dataset.famille);
+      });
+    }
+    return;
+  }
+  const depart = data.tenues[0].pieces.find(p => p.id === data.depart)
+                 || data.tenues[0].pieces[0];
+  etat.textContent = `${data.tenues.length} tenues proposées`;
+  afficherTenues(depart, data.tenues);
+}
 
-    if (!data.tenues || !data.tenues.length) {
-      etat.textContent = "Aucune tenue trouvée autour de cette pièce.";
+// ---------- choisir la pièce de départ ----------
+let departsProposes = [];
+let rangDepart = 0;
+
+function dessinerDepart() {
+  const piece = departsProposes[rangDepart];
+  if (!piece) return;
+  $("res-tenues").innerHTML = `
+    <div id="choix-depart">
+      ${carte(piece, { remplacable: departsProposes.length > 1 })}
+      <div class="rang">${rangDepart + 1} / ${departsProposes.length}
+        — fais défiler si celle-ci ne te plaît pas</div>
+    </div>`;
+}
+
+function defilerDepart(sens) {
+  if (departsProposes.length < 2) return;
+  rangDepart = (rangDepart + sens + departsProposes.length)
+               % departsProposes.length;
+  dessinerDepart();
+}
+
+
+// ---------- changer une pièce sans toucher au reste ----------
+// Chaque carte garde sa propre file d'alternatives : on la remplit à la
+// première demande, puis on y circule sans rappeler le serveur.
+const filesAlternatives = new Map();
+
+function cleCarte(carte) {
+  const tenue = carte.closest(".tenue");
+  const tenues = Array.from(document.querySelectorAll(".tenue"));
+  return `${tenues.indexOf(tenue)}:${carte.dataset.emplacement}`;
+}
+
+function contexteDe(carte) {
+  return Array.from(carte.closest(".grille").children)
+    .filter(c => c !== carte && c.dataset.id && c.dataset.id !== "photo")
+    .map(c => c.dataset.id);
+}
+
+async function changerPiece(carte, sens) {
+  const emplacement = carte.dataset.emplacement;
+  if (!emplacement) return;
+
+  const cle = cleCarte(carte);
+  let file = filesAlternatives.get(cle);
+
+  if (!file) {
+    const contexte = contexteDe(carte);
+    if (!contexte.length) return;
+
+    carte.classList.add("occupee");
+    const parametres = new URLSearchParams({
+      emplacement,
+      pieces: contexte.join(","),
+      exclus: carte.dataset.id,
+      genre: genreActif(),
+      n: "8",
+    });
+    const style = carte.closest(".tenue").dataset.style;
+    if (style) parametres.set("style", style);
+
+    try {
+      const reponse = await fetch(`${API}/outfit/alternatives?${parametres}`);
+      if (!reponse.ok) throw new Error(reponse.status);
+      const data = await reponse.json();
+      // La pièce affichée est en tête : on peut donc revenir en arrière.
+      file = { pieces: [pieceDeLaCarte(carte), ...data.pieces], position: 0 };
+      filesAlternatives.set(cle, file);
+    } catch (erreur) {
+      carte.classList.remove("occupee");
       return;
     }
+    carte.classList.remove("occupee");
+  }
 
-    const depart = data.tenues[0].pieces.find(p => p.id === data.depart)
-                   || data.tenues[0].pieces[0];
-    etat.textContent = `${data.tenues.length} tenues proposées`;
-    afficherTenues(depart, data.tenues);
+  if (file.pieces.length < 2) return;
+  file.position = (file.position + sens + file.pieces.length) % file.pieces.length;
+  remplacerCarte(carte, file.pieces[file.position]);
+}
+
+function pieceDeLaCarte(carte) {
+  // Ce qu'il faut pour pouvoir réafficher la pièce d'origine.
+  const img = carte.querySelector(".vignette img");
+  const lien = carte.querySelector("a.acheter");
+  return {
+    id: carte.dataset.id,
+    famille: carte.dataset.emplacement,
+    titre: carte.querySelector(".titre").textContent.trim(),
+    image: img ? img.getAttribute("src") : "",
+    prix: Number(carte.dataset.prix) || null,
+    devise: "EUR",
+    url_achat: lien ? lien.getAttribute("href") : null,
+    couleur: (carte.querySelector(".meta").textContent.split("·")[1] || "").trim(),
+    source: "ebay",
+  };
+}
+
+function majTotal(tenue) {
+  if (!tenue) return;
+  const total = Array.from(tenue.querySelectorAll(".carte"))
+    .reduce((somme, c) => somme + (Number(c.dataset.prix) || 0), 0);
+  const affichage = tenue.querySelector(".total");
+  if (affichage) affichage.textContent = `${total.toFixed(2)} €`;
+}
+
+function remplacerCarte(element, piece) {
+  const tenue = element.closest(".tenue");
+  const enveloppe = document.createElement("div");
+  enveloppe.innerHTML = carte(piece, {
+    remplacable: true,
+    legende: [piece.famille, piece.couleur].filter(Boolean).join(" · "),
+  });
+  element.replaceWith(enveloppe.firstElementChild);
+  majTotal(tenue);
+}
+
+document.addEventListener("click", evenement => {
+  const fleche = evenement.target.closest(".fleches button");
+  if (!fleche) return;
+  const sens = Number(fleche.dataset.sens);
+
+  if (fleche.closest("#choix-depart")) defilerDepart(sens);
+  else changerPiece(fleche.closest(".carte"), sens);
+});
+
+// Glissement horizontal sur mobile, même effet que les flèches.
+let departGlissement = null;
+document.addEventListener("touchstart", evenement => {
+  const carte = evenement.target.closest(".tenue .carte, #choix-depart .carte");
+  departGlissement = carte
+    ? { carte, x: evenement.touches[0].clientX, y: evenement.touches[0].clientY }
+    : null;
+}, { passive: true });
+
+document.addEventListener("touchend", evenement => {
+  if (!departGlissement) return;
+  const fin = evenement.changedTouches[0];
+  const dx = fin.clientX - departGlissement.x;
+  const dy = fin.clientY - departGlissement.y;
+  // Un glissement franc et horizontal, pour ne pas gêner le défilement.
+  if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+    const sens = dx < 0 ? 1 : -1;
+    if (departGlissement.carte.closest("#choix-depart")) defilerDepart(sens);
+    else changerPiece(departGlissement.carte, sens);
+  }
+  departGlissement = null;
+}, { passive: true });
+
+
+async function composerTenue(produit_id) {
+  if (emplacementsManquants()) return;
+  apercuPhoto = null;
+  fichierPhoto = null;
+  const etat = preparerZoneTenues("Composition en cours…");
+
+  try {
+    const reponse = await fetch(
+      `${API}/outfit/${encodeURIComponent(produit_id)}?${parametresTenue()}`);
+    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
+    rendreReponseTenues(etat, await reponse.json());
   } catch (erreur) {
     etat.className = "etat erreur";
     etat.textContent = "Erreur : " + erreur.message;
   }
 }
+
+// ---------- tenue à partir d'une photo ----------
+async function composerDepuisPhoto(familleCorrigee) {
+  if (!fichierPhoto) return;
+  if (emplacementsManquants()) return;
+
+  const etat = preparerZoneTenues(
+    familleCorrigee ? "Nouvelle composition…" : "Lecture de ta photo…");
+
+  const parametres = parametresTenue();
+  if (familleCorrigee) parametres.set("famille", familleCorrigee);
+
+  const donnees = new FormData();
+  donnees.append("fichier", fichierPhoto);
+
+  try {
+    const reponse = await fetch(`${API}/outfit/image?${parametres}`,
+                                { method: "POST", body: donnees });
+    if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
+    rendreReponseTenues(etat, await reponse.json());
+  } catch (erreur) {
+    etat.className = "etat erreur";
+    etat.textContent = "Erreur : " + erreur.message;
+  }
+}
+
+$("photo-tenue").onchange = () => {
+  const fichier = $("photo-tenue").files[0];
+  $("photo-tenue").value = "";      // pour pouvoir reprendre la même photo
+  if (!fichier) return;
+
+  if (apercuPhoto) URL.revokeObjectURL(apercuPhoto);
+  apercuPhoto = URL.createObjectURL(fichier);
+  fichierPhoto = fichier;
+
+  composerDepuisPhoto(null);
+};
 
 // Les boutons « Composer une tenue » sont créés à la volée : on délègue.
 document.addEventListener("click", evenement => {
@@ -525,23 +922,29 @@ $("form-tenue").onsubmit = async evenement => {
   if (q.length < 2) return;
   $("requete-tenue").blur();
 
-  const etat = $("etat-tenues");
-  $("vide-tenues").hidden = true;
-  etat.hidden = false;
-  etat.className = "etat";
-  etat.textContent = "Recherche de la pièce de départ…";
-  $("res-tenues").innerHTML = "";
+  if (emplacementsManquants()) return;
+  apercuPhoto = null;
+  fichierPhoto = null;
+  const etat = preparerZoneTenues("Recherche des pièces de départ…");
 
   try {
     const reponse = await fetch(
-      `${API}/search/text?q=${encodeURIComponent(q)}&n=1`);
+      `${API}/search/text?q=${encodeURIComponent(q)}&n=12`);
     if (!reponse.ok) throw new Error("le serveur a répondu " + reponse.status);
     const data = await reponse.json();
+
     if (!data.resultats.length) {
       etat.textContent = "Aucune pièce ne correspond à cette description.";
       return;
     }
-    composerTenue(data.resultats[0].id);
+
+    // On ne choisit plus à la place de l'utilisateur, mais on ne lui jette
+    // pas douze vignettes non plus : la meilleure correspondance s'affiche,
+    // les flèches donnent les suivantes.
+    etat.textContent = `Ta pièce de départ pour « ${q} »`;
+    departsProposes = data.resultats;
+    rangDepart = 0;
+    dessinerDepart();
   } catch (erreur) {
     etat.className = "etat erreur";
     etat.textContent = "Erreur : " + erreur.message;

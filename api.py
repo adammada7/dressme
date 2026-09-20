@@ -20,7 +20,10 @@ from PIL import Image
 from supabase import create_client
 
 from attributs_requete import attributs_de_la_requete, preparer, reclasser
-from tenues import composer_tenues
+from tenues import (
+    EMPLACEMENTS, alternatives, avec_qualite_photo, bien_photographies,
+    composer_tenues, piece_de_photo,
+)
 
 # ---------------------------------------------------------------- réglages
 
@@ -147,11 +150,53 @@ def chercher(vecteur, n: int, origine: str = "web"):
             "achetables_seulement": True,
         })
         .execute()
-    ).data
+    ).data or []
+
+    # Même exigence que pour les tenues : une annonce photographiée sur un
+    # parquet ne remonte pas si des packshots répondent aussi bien.
+    brut = bien_photographies(avec_qualite_photo(ressources["sb"], brut))
 
     attendus = attributs_de_la_requete(vecteur.numpy(), ressources["attributs"])
     retenus = reclasser(brut, attendus, n)
     return attendus, [formater(r, origine) for r in retenus]
+
+
+def emplacements_demandes(texte):
+    """"bas,chaussures" -> {"bas", "chaussures"}. None si rien n'est demandé."""
+    if not texte:
+        return None
+    voulus = {m.strip().lower() for m in texte.split(",") if m.strip()}
+    inconnus = voulus - set(EMPLACEMENTS)
+    if inconnus:
+        raise HTTPException(
+            400, f"emplacements inconnus : {sorted(inconnus)} "
+                 f"(attendus parmi {list(EMPLACEMENTS)})")
+    return voulus or None
+
+
+def rendre_tenues(brutes: list) -> list:
+    return [
+        {
+            "style": t.get("style"),
+            "harmonie": t["harmonie"],
+            "total": t["total"],
+            "pieces": [formater(p, "tenue") for p in t["pieces"]],
+        }
+        for t in brutes
+    ]
+
+
+def vecteur_du_style(nom):
+    """Le vecteur d'un style nommé, ou None si le nom est vide ou inconnu."""
+    styles = ressources["attributs"].get("style")
+    if not nom or not styles:
+        return None
+    noms, matrice = styles
+    return matrice[noms.index(nom)] if nom in noms else None
+
+
+def liste_identifiants(texte: str) -> list:
+    return [m.strip() for m in (texte or "").split(",") if m.strip()]
 
 
 # ------------------------------------------------------------------- routes
@@ -200,25 +245,125 @@ async def recherche_image(
     return {"requete": fichier.filename, "attributs": attendus, "resultats": resultats}
 
 
+@app.get("/outfit/alternatives")
+def autres_pieces(
+    emplacement: str,
+    pieces: str,
+    exclus: str = "",
+    style: str = None,
+    genre: str = None,
+    n: int = 6,
+):
+    """D'autres choix pour un seul emplacement, le reste de la tenue inchangé.
+
+    Le contexte est l'ensemble des pièces conservées : on cherche autour de
+    leur centre, incliné vers le même style, en écartant ce qui a déjà été vu.
+    """
+    if emplacement not in EMPLACEMENTS:
+        raise HTTPException(
+            400, f"emplacement inconnu : {emplacement} "
+                 f"(attendu parmi {list(EMPLACEMENTS)})")
+
+    contexte = liste_identifiants(pieces)
+    if not contexte:
+        raise HTTPException(400, "il faut au moins une pièce de contexte")
+
+    trouvees = alternatives(
+        ressources["sb"], emplacement, contexte,
+        exclus=liste_identifiants(exclus),
+        nom_style=style,
+        vecteur_style=vecteur_du_style(style),
+        genre=genre or "unisexe",
+        combien=min(n, 12),
+    )
+    return {
+        "emplacement": emplacement,
+        "pieces": [formater(p, "alternative") for p in trouvees],
+    }
+
+
 @app.get("/outfit/{produit_id}")
-def tenues_autour(produit_id: str, taches: BackgroundTasks, n: int = 3):
+def tenues_autour(
+    produit_id: str,
+    taches: BackgroundTasks,
+    n: int = 3,
+    emplacements: str = None,
+    genre: str = None,
+):
     """Compose des tenues autour d'une pièce du catalogue."""
-    brutes = composer_tenues(ressources["sb"], produit_id, n_tenues=n)
+    brutes = composer_tenues(
+        ressources["sb"], produit_id, n_tenues=n,
+        emplacements=emplacements_demandes(emplacements), genre=genre,
+        styles=ressources["attributs"].get("style"),
+    )
     if brutes is None:
         raise HTTPException(404, "Pièce introuvable")
 
-    tenues = [
-        {
-            "harmonie": t["harmonie"],
-            "total": t["total"],
-            "pieces": [formater(p, "tenue") for p in t["pieces"]],
-        }
-        for t in brutes
-    ]
+    tenues = rendre_tenues(brutes)
     taches.add_task(journaliser, "recherches", {
         "type": "tenue", "requete": produit_id[:200], "nb_resultats": len(tenues),
     })
     return {"depart": produit_id, "tenues": tenues}
+
+
+@app.post("/outfit/image")
+async def tenues_depuis_photo(
+    taches: BackgroundTasks,
+    fichier: UploadFile = File(...),
+    n: int = 3,
+    emplacements: str = None,
+    genre: str = None,
+    famille: str = None,
+):
+    """Compose des tenues autour d'une pièce photographiée par l'utilisateur.
+
+    La pièce de départ n'existe pas en base : son vecteur vient de l'image, sa
+    famille et sa couleur des prédicteurs déjà en place. Le genre ne peut pas
+    se lire sur une photo — il vient du réglage de l'utilisateur.
+    """
+    voulus = emplacements_demandes(emplacements)
+
+    try:
+        image = Image.open(io.BytesIO(await fichier.read())).convert("RGB")
+    except Exception:
+        raise HTTPException(400, "Fichier image illisible")
+
+    entree = ressources["preprocess"](image).unsqueeze(0)
+    with torch.no_grad():
+        v = ressources["model"].encode_image(entree, normalize=True)
+
+    if famille and famille not in EMPLACEMENTS:
+        raise HTTPException(
+            400, f"famille inconnue : {famille} (attendue parmi {list(EMPLACEMENTS)})")
+
+    attendus = attributs_de_la_requete(v[0].numpy(), ressources["attributs"])
+    # La famille corrigée par l'utilisateur prime sur celle devinée par le
+    # modèle : il regarde la photo, nous non.
+    retenue = famille or attendus.get("famille")
+
+    depart = piece_de_photo(
+        v[0].numpy(),
+        famille=retenue,
+        couleur=attendus.get("couleur"),
+        genre=genre or "unisexe",
+    )
+
+    brutes = composer_tenues(
+        ressources["sb"], depart=depart, n_tenues=n, emplacements=voulus,
+        styles=ressources["attributs"].get("style"),
+    )
+    tenues = rendre_tenues(brutes)
+
+    taches.add_task(journaliser, "recherches", {
+        "type": "tenue_photo", "requete": retenue, "nb_resultats": len(tenues),
+    })
+    return {
+        "depart": "photo",
+        "attributs": attendus,
+        "famille_retenue": retenue,
+        "famille_corrigee": bool(famille),
+        "tenues": tenues,
+    }
 
 
 @app.post("/clic")

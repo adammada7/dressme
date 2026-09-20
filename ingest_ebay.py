@@ -7,6 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import numpy as np
 import open_clip
 import torch
 from dotenv import load_dotenv
@@ -34,7 +35,21 @@ REQUETES = [
     "men sneakers", "men boots", "men loafers",
     "women sneakers", "women heels", "women boots", "women sandals",
     "women handbag", "leather belt", "wool scarf", "baseball cap", "sunglasses",
+    # Manquaient complètement au catalogue : aucun jogging n'avait jamais pu
+    # être proposé dans une tenue, faute d'en avoir ingéré un seul.
+    "men joggers", "men sweatpants", "men track pants", "men cargo pants",
+    "women joggers", "women sweatpants", "overshirt",
 ]
+
+# États eBay retenus. 1000 neuf avec étiquette, 1500 neuf sans étiquette,
+# 1750 neuf avec défauts, 2000/2500 reconditionné, 4000 très bon état.
+# L'occasion ordinaire (3000) est écartée : c'est elle qui apporte les
+# photos sur parquet. Le script sonde ce filtre au démarrage et prévient
+# s'il vide le catalogue — certaines catégories de vêtements n'emploient
+# que 1000, 1500 et 3000.
+ETATS = ["1000", "1500", "1750", "2000", "2500", "4000"]
+FILTRE = ("buyingOptions:{FIXED_PRICE},"
+          "conditionIds:{" + "|".join(ETATS) + "}")
 
 
 class Jeton:
@@ -71,7 +86,8 @@ class Jeton:
         return self.valeur
 
 
-def chercher_ebay(jeton: Jeton, requete: str, offset: int = 0) -> list:
+def chercher_ebay(jeton: Jeton, requete: str, offset: int = 0,
+                  filtre: str = FILTRE) -> list:
     for essai in range(2):
         reponse = httpx.get(
             "https://api.ebay.com/buy/browse/v1/item_summary/search",
@@ -83,7 +99,7 @@ def chercher_ebay(jeton: Jeton, requete: str, offset: int = 0) -> list:
                 "q": requete,
                 "limit": PAR_PAGE,
                 "offset": offset,
-                "filter": "buyingOptions:{FIXED_PRICE}",
+                "filter": filtre,
             },
             timeout=30,
         )
@@ -95,6 +111,51 @@ def chercher_ebay(jeton: Jeton, requete: str, offset: int = 0) -> list:
         return reponse.json().get("itemSummaries", [])
     print("  eBay 401 persistant.")
     return []
+
+
+def qualite_photo(image):
+    """Même mesure que calculer_packshot.py : part de pourtour clair et uni.
+
+    L'image est déjà en mémoire pour l'encodage — autant la noter ici plutôt
+    que de la retélécharger dans un second script.
+    """
+    petite = image.copy()
+    petite.thumbnail((160, 160))
+    tableau = np.asarray(petite, dtype=np.int16)
+    if tableau.ndim != 3 or min(tableau.shape[:2]) < 8:
+        return None, None
+
+    hauteur, largeur, _ = tableau.shape
+    marge_h = max(1, int(hauteur * 0.07))
+    marge_l = max(1, int(largeur * 0.07))
+    bordure = np.concatenate([
+        tableau[:marge_h, :, :].reshape(-1, 3),
+        tableau[-marge_h:, :, :].reshape(-1, 3),
+        tableau[:, :marge_l, :].reshape(-1, 3),
+        tableau[:, -marge_l:, :].reshape(-1, 3),
+    ])
+
+    clair = float(np.mean(np.all(bordure > 232, axis=1)))
+    ecart = np.abs(bordure - np.median(bordure, axis=0)).max(axis=1)
+    return round(clair, 4), round(float(np.mean(ecart < 18)), 4)
+
+
+def sonder_filtre(jeton: Jeton, requete: str = "men jeans") -> None:
+    """Compare une recherche filtrée et non filtrée, et prévient si ça vide.
+
+    Les états eBay ne sont pas les mêmes selon les catégories. Plutôt que de
+    supposer que notre filtre est valable pour le vêtement, on le vérifie.
+    """
+    sans = len(chercher_ebay(jeton, requete,
+                             filtre="buyingOptions:{FIXED_PRICE}"))
+    avec = len(chercher_ebay(jeton, requete))
+    print(f"Sondage du filtre d'état sur « {requete} » : "
+          f"{avec} résultats filtrés contre {sans} sans filtre")
+    if sans and avec < sans * 0.15:
+        print("  ATTENTION : le filtre écarte plus de 85 % des annonces.")
+        print("  Le vêtement n'emploie probablement que les états 1000, 1500")
+        print("  et 3000. Ajoute \"3000\" à ETATS si le catalogue reste maigre.")
+    print()
 
 
 def telecharger(article):
@@ -125,6 +186,30 @@ def ids_deja_presents(sb) -> set:
     return presents
 
 
+def enregistrer_qualite(sb, articles) -> None:
+    """Range les scores de photo dans attributs, en même temps que l'ingestion.
+
+    Sans ça, il faudrait relancer calculer_packshot.py après chaque
+    ingestion — et les nouveaux produits resteraient invisibles au filtre
+    de qualité jusque-là.
+    """
+    lignes = [
+        {"id": a["_id"], "fond_clair": a["_photo"][0], "fond_uni": a["_photo"][1]}
+        for a in articles
+        if a.get("_photo") and a["_photo"][0] is not None
+    ]
+    if not lignes:
+        return
+    for debut in range(0, len(lignes), 100):
+        for essai in range(3):
+            try:
+                sb.table("attributs").upsert(lignes[debut:debut + 100]).execute()
+                break
+            except Exception as erreur:
+                print(f"    qualité non écrite ({str(erreur)[:40]})")
+                time.sleep(2 ** essai)
+
+
 def enregistrer(sb, lignes, taille=25) -> bool:
     for debut in range(0, len(lignes), taille):
         morceau = lignes[debut:debut + taille]
@@ -143,6 +228,7 @@ def enregistrer(sb, lignes, taille=25) -> bool:
 def main():
     jeton = Jeton()
     jeton.obtenir()
+    sonder_filtre(jeton)
 
     print("Chargement du modèle...")
     model, _, preprocess = open_clip.create_model_and_transforms(MODELE)
@@ -200,8 +286,9 @@ def main():
                     print(f"    lot ignoré ({erreur})")
                     continue
 
-                for (article, _), v in zip(morceau, vecteurs):
+                for (article, image), v in zip(morceau, vecteurs):
                     prix = (article.get("price") or {}).get("value")
+                    article["_photo"] = qualite_photo(image)
                     lignes.append({
                         "id": article["_id"],
                         "titre": (article.get("title") or "")[:200],
@@ -217,6 +304,7 @@ def main():
 
             # 4. Enregistrer
             if lignes and enregistrer(sb, lignes):
+                enregistrer_qualite(sb, nouveaux)
                 total += len(lignes)
                 minutes = (time.time() - depart) / 60
                 print(f"    page {page + 1} : +{len(lignes)}"

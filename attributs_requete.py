@@ -13,7 +13,7 @@ import torch
 # résultat toujours identique. On les grave dans un fichier, calculé une fois
 # à la construction de l'image Docker.
 CACHE_ATTRIBUTS = Path(os.environ.get("CACHE_ATTRIBUTS", "cache_attributs.npz"))
-GROUPES = ("couleur", "longueur", "famille")
+GROUPES = ("couleur", "longueur", "famille", "style")
 
 PROMPTS_COULEUR = {
     couleur: [f"a {mot} piece of clothing", f"a {mot} garment on a white background"]
@@ -42,6 +42,53 @@ PROMPTS_FAMILLE = {
     "accessoires": ["a handbag", "a belt", "a hat or sunglasses"],
 }
 
+# Les styles ne servent pas à classer une pièce mais à orienter une
+# composition : on incline la recherche vers l'un de ces vecteurs pour que
+# chaque tenue proposée parte dans une direction qui lui est propre.
+#
+# Deux précautions apprises à nos dépens. Les formulations décrivent un
+# VÊTEMENT et non une tenue, parce que le catalogue ne contient que des
+# pièces isolées sur fond blanc : un prompt qui décrit une silhouette
+# complète ne ressemble à aucune image de la base. Et elles ne nomment
+# aucun type de vêtement, sans quoi le style tirerait tous les
+# emplacements vers ce type-là.
+PROMPTS_STYLE = {
+    "casual": [
+        "casual everyday clothing",
+        "a relaxed comfortable garment for the weekend",
+        "an informal, unpretentious garment",
+    ],
+    "streetwear": [
+        "a streetwear garment, urban style",
+        "an oversized garment with a bold graphic print",
+        "a skate and hip hop inspired garment",
+    ],
+    "habillé": [
+        "a formal elegant garment",
+        "a tailored garment for a dressy occasion",
+        "a refined garment in fine fabric",
+    ],
+    "sport": [
+        "a technical sportswear garment for training",
+        "an athletic garment in performance fabric",
+        "a garment worn at the gym or for running",
+    ],
+    # « Minimaliste » a été retiré le 20/09 : une fois la composante de
+    # famille projetée, il n'en restait rien. Dans ce catalogue, tout est
+    # uni et photographié sur fond blanc — le minimalisme est le décor par
+    # défaut, pas un registre qui s'oppose aux autres.
+    "vintage": [
+        "a vintage second-hand garment from a past decade",
+        "a retro garment, worn and faded",
+        "an old-fashioned garment from the seventies or eighties",
+    ],
+}
+
+# Norme minimale du résidu après projection hors des familles. En dessous,
+# le style ne disait rien d'autre qu'un type de vêtement : ce qui reste est
+# du bruit, et un vecteur de bruit normalisé ne remonte aucun produit.
+SEUIL_STYLE = 0.15
+
 # Bonus ajoutés au score de similarité quand l'attribut correspond.
 BONUS_COULEUR = 0.020
 BONUS_LONGUEUR = 0.030
@@ -65,7 +112,10 @@ def _empreinte() -> str:
     """Identifie le jeu de prompts : si tu les modifies, le cache est ignoré."""
     contenu = json.dumps(
         {"couleur": PROMPTS_COULEUR, "longueur": PROMPTS_LONGUEUR,
-         "famille": PROMPTS_FAMILLE},
+         "famille": PROMPTS_FAMILLE, "style": PROMPTS_STYLE,
+         # À incrémenter quand le CALCUL change sans que les formulations
+         # bougent, sinon un ancien cache serait relu comme s'il était bon.
+         "version": 3},
         sort_keys=True, ensure_ascii=False,
     )
     return hashlib.sha256(contenu.encode("utf-8")).hexdigest()[:16]
@@ -101,6 +151,46 @@ def _ecrire_cache(prepare: dict, empreinte: str) -> None:
         print(f"cache d'attributs non enregistré ({erreur})")
 
 
+def orthogonaliser(vecteurs, base):
+    """Retire de chaque vecteur tout ce qui appartient à l'espace de `base`.
+
+    Mesuré le 20/09 : le vecteur « sport » attirait surtout des t-shirts et
+    « habillé » surtout des manteaux. Nos formulations de style encodaient
+    donc un type de vêtement autant qu'un registre, et incliner la recherche
+    vers l'une d'elles déformait le choix au lieu de l'orienter.
+
+    En projetant chaque style hors de l'espace engendré par les familles, on
+    ne garde que ce qui distingue vraiment un style d'un autre à type de
+    vêtement égal — ce qui est précisément ce qu'on veut faire varier.
+    """
+    base_orthonormee, _ = np.linalg.qr(base.T)
+    restes = vecteurs - (vecteurs @ base_orthonormee) @ base_orthonormee.T
+    normes = np.linalg.norm(restes, axis=1)
+    unitaires = restes / np.maximum(normes[:, None], 1e-9)
+    return unitaires, normes
+
+
+def styles_utilisables(noms, vecteurs, base_familles):
+    """Les styles qui gardent une direction propre une fois les familles ôtées.
+
+    Un style dont il ne reste presque rien n'apporte aucune information : le
+    garder reviendrait à orienter la recherche avec du bruit.
+    """
+    unitaires, normes = orthogonaliser(vecteurs, base_familles)
+
+    gardes_noms, gardes_vecteurs = [], []
+    for nom, vecteur, norme in zip(noms, unitaires, normes):
+        etat = "gardé" if norme >= SEUIL_STYLE else "ÉCARTÉ (résidu trop faible)"
+        print(f"  style {nom:<14} résidu {norme:.3f}  {etat}")
+        if norme >= SEUIL_STYLE:
+            gardes_noms.append(nom)
+            gardes_vecteurs.append(vecteur)
+
+    if not gardes_noms:
+        return [], np.zeros((0, vecteurs.shape[1]))
+    return gardes_noms, np.stack(gardes_vecteurs)
+
+
 def preparer(model, tokenizer) -> dict:
     """Les vecteurs de classes, lus depuis le cache ou calculés puis gravés."""
     empreinte = _empreinte()
@@ -109,10 +199,14 @@ def preparer(model, tokenizer) -> dict:
     if depuis_cache is not None:
         return depuis_cache
 
+    familles = vecteurs_classes(model, tokenizer, PROMPTS_FAMILLE)
+    noms_style, vecteurs_style = vecteurs_classes(model, tokenizer, PROMPTS_STYLE)
+
     prepare = {
         "couleur": vecteurs_classes(model, tokenizer, PROMPTS_COULEUR),
         "longueur": vecteurs_classes(model, tokenizer, PROMPTS_LONGUEUR),
-        "famille": vecteurs_classes(model, tokenizer, PROMPTS_FAMILLE),
+        "famille": familles,
+        "style": styles_utilisables(noms_style, vecteurs_style, familles[1]),
     }
     _ecrire_cache(prepare, empreinte)
     return prepare
@@ -190,6 +284,12 @@ def bonus_couleur_tenue(couleurs) -> float:
     for i, a in enumerate(couleurs):
         for b in couleurs[i + 1:]:
             if a == b:
+                # Mesuré : les vraies tenues sont monochromes 13 % du temps
+                # contre 2 % au hasard, soit un lift d'environ 6. On ne
+                # l'utilise délibérément PAS. Maximiser une vraisemblance
+                # produit son mode, donc ici du monochrome à chaque fois au
+                # lieu d'une fois sur huit. On neutralise la répétition ici
+                # et on la borne ailleurs, par un plafond par couleur.
                 continue
             lift = LIFTS_PAIRES.get(tuple(sorted((a, b))))
             if lift:

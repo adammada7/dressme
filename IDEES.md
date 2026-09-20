@@ -96,3 +96,63 @@ vraie réflexion sur la vie privée. Probablement à écarter.
 
 Prédiction de la couleur d'une requête : 75 %.
 Plafond de l'approche par attributs zéro-shot : le prédicteur lui-même.
+## À faire plus tard
+
+### Alerte « la même en moins cher » (20/09)
+
+Quand une pièce est proposée, chercher dans le catalogue s'il en existe
+une très ressemblante à un prix nettement inférieur, et le signaler sur
+la carte du produit.
+
+Techniquement c'est peu de travail : les vecteurs sont déjà là, il suffit
+de chercher les voisins du produit affiché et de ne retenir que ceux dont
+le prix est sensiblement plus bas. Toute la difficulté est dans le seuil
+de ressemblance. Trop bas, on propose un autre vêtement et on perd la
+confiance de l'utilisateur ; trop haut, on ne propose jamais rien.
+
+Ce seuil ne se devine pas, il se mesure : prendre des paires de produits
+dont on sait qu'ils sont le même article (mêmes titres de vendeurs eBay,
+par exemple), regarder la distribution de leur similarité, et la comparer
+à celle de paires de produits simplement proches. Le seuil se place là où
+les deux distributions se séparent.
+
+Intérêt commercial : c'est exactement le genre de fonctionnalité qui fait
+revenir un utilisateur, et elle renforce la promesse de départ — éviter de
+parcourir des pages et des pages.
+
+### Ingestion Awin
+
+En attente : Bodycross accepté, les autres annonceurs n'ont pas encore
+répondu. Écrire `ingest_awin.py` quand le catalogue accessible justifiera
+le travail.
+
+### Cahier des charges des tenues (20/09)
+
+Quatre manques constatés sur la première version de la composition.
+
+**Partir d'une photo.** Aujourd'hui une tenue se construit autour d'un
+produit du catalogue. Il faut pouvoir photographier un vêtement qu'on
+possède et composer autour de lui. Techniquement ça ne demande pas de
+nouveau modèle : l'image donne un vecteur, et les prédicteurs zéro-shot
+existants donnent la famille, le genre et la couleur. C'est une pièce de
+départ « virtuelle », qui n'a pas besoin d'exister en base.
+
+**Choisir les emplacements.** L'utilisateur coche ce qu'il veut :
+chaussures, veste, accessoires, ou seulement un bas.
+
+**Des emplacements qui dépendent vraiment de la pièce.** Les six familles
+actuelles sont trop grossières. Sous un pull, proposer un t-shirt ne sert
+à rien — au mieux un uni ou un débardeur ; c'est le bas qui est
+intéressant. Il faut une sous-famille (pull, sweatshirt, chemise, t-shirt,
+jean, jogging, chino…) pour écrire ce genre de règle.
+
+**Une identité par tenue.** Les trois propositions actuelles diffèrent
+seulement par un décalage de rang dans la même liste de candidats : même
+structure, articles interchangeables. Il faut faire varier la structure
+elle-même et imposer un écart minimal entre les variantes.
+
+**Apprendre des choix.** Retenir qu'avec un sweatshirt l'utilisateur part
+plutôt sur un jean, un jogging ou un chino, adapter les chaussures en
+conséquence, proposer des casquettes s'il les aime et les accorder au bas.
+Ça ne demande pas de comptes utilisateurs pour démarrer : un identifiant
+d'appareil et une table de choix suffisent à amorcer.
