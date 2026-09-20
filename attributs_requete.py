@@ -1,7 +1,19 @@
 """Prédiction des attributs d'une requête, et reclassement des résultats."""
+import hashlib
+import json
 import math
+import os
+from pathlib import Path
+
 import numpy as np
 import torch
+
+# Les vecteurs de classes ne dépendent que des prompts et du modèle : les
+# recalculer à chaque démarrage coûte près de trois minutes de CPU pour un
+# résultat toujours identique. On les grave dans un fichier, calculé une fois
+# à la construction de l'image Docker.
+CACHE_ATTRIBUTS = Path(os.environ.get("CACHE_ATTRIBUTS", "cache_attributs.npz"))
+GROUPES = ("couleur", "longueur", "famille")
 
 PROMPTS_COULEUR = {
     couleur: [f"a {mot} piece of clothing", f"a {mot} garment on a white background"]
@@ -49,13 +61,61 @@ def vecteurs_classes(model, tokenizer, prompts: dict):
     return noms, np.stack(vecteurs)
 
 
+def _empreinte() -> str:
+    """Identifie le jeu de prompts : si tu les modifies, le cache est ignoré."""
+    contenu = json.dumps(
+        {"couleur": PROMPTS_COULEUR, "longueur": PROMPTS_LONGUEUR,
+         "famille": PROMPTS_FAMILLE},
+        sort_keys=True, ensure_ascii=False,
+    )
+    return hashlib.sha256(contenu.encode("utf-8")).hexdigest()[:16]
+
+
+def _lire_cache(empreinte: str):
+    if not CACHE_ATTRIBUTS.exists():
+        return None
+    try:
+        archive = np.load(CACHE_ATTRIBUTS, allow_pickle=False)
+        if str(archive["empreinte"].item()) != empreinte:
+            return None
+        return {
+            groupe: ([str(n) for n in archive[f"{groupe}_noms"]],
+                     archive[f"{groupe}_vecteurs"])
+            for groupe in GROUPES
+        }
+    except Exception as erreur:
+        print(f"cache d'attributs illisible ({erreur}), recalcul")
+        return None
+
+
+def _ecrire_cache(prepare: dict, empreinte: str) -> None:
+    donnees = {"empreinte": np.array(empreinte)}
+    for groupe, (noms, vecteurs) in prepare.items():
+        donnees[f"{groupe}_noms"] = np.array(noms)
+        donnees[f"{groupe}_vecteurs"] = vecteurs
+    try:
+        CACHE_ATTRIBUTS.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(CACHE_ATTRIBUTS, **donnees)
+    except Exception as erreur:
+        # Un cache non écrit coûte du temps au prochain démarrage, rien de plus.
+        print(f"cache d'attributs non enregistré ({erreur})")
+
+
 def preparer(model, tokenizer) -> dict:
-    """À appeler une fois au démarrage."""
-    return {
+    """Les vecteurs de classes, lus depuis le cache ou calculés puis gravés."""
+    empreinte = _empreinte()
+
+    depuis_cache = _lire_cache(empreinte)
+    if depuis_cache is not None:
+        return depuis_cache
+
+    prepare = {
         "couleur": vecteurs_classes(model, tokenizer, PROMPTS_COULEUR),
         "longueur": vecteurs_classes(model, tokenizer, PROMPTS_LONGUEUR),
         "famille": vecteurs_classes(model, tokenizer, PROMPTS_FAMILLE),
     }
+    _ecrire_cache(prepare, empreinte)
+    return prepare
 
 
 def predire(vecteur, classes, marge: float = MARGE):

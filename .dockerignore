@@ -1,7 +1,13 @@
 data/
 index/
+images/
 .venv/
 __pycache__/
 *.zip
 resultats.html
+tenues.html
+build.log
+cache_attributs.npz
 .git/
+.cache/
+.env
