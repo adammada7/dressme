@@ -2,8 +2,6 @@
 
 **Find a piece of clothing from a photo or a sentence.** Take a picture of something you saw, or type "short black leather jacket", and get similar items you can actually buy, with a direct link to each product.
 
-**Live prototype:** https://dressme-production-58cd.up.railway.app
-
 Personal project by Adam Safieddine (engineering student, Télécom Paris), started in September 2026. Built end to end, starting from zero in deep learning.
 
 ## Features
