@@ -8,8 +8,8 @@ Personal project by Adam Safieddine (engineering student, Télécom Paris), star
 
 | Feature | Status |
 |---|---|
-| **Photo → product**: visually similar items for sale | Online |
-| **Natural-language search**: a sentence gives the same kind of results | Online |
+| **Photo → product**: visually similar items for sale | Working |
+| **Natural-language search**: a sentence gives the same kind of results | Working |
 | **Outfit composition**: complete, consistent outfits around one item | In progress |
 | **Personal wardrobe**: outfits from clothes you already own, buy only what is missing | Planned |
 | **Virtual try-on** | Planned |
@@ -24,13 +24,13 @@ A fashion-specific embedding model (**Marqo-FashionSigLIP**) maps images and tex
 | Vector database | Supabase (PostgreSQL + pgvector, HNSW index) |
 | API | FastAPI |
 | Front end | HTML / CSS / JS, mobile first |
-| Hosting | Railway (Docker container), EU region |
+| Hosting | Docker container, previously deployed on Railway (EU region) |
 | Catalogue | eBay Browse API |
 
 ## Current state
 
 - Catalogue of about 30,000 products, about 20,000 of them buyable (eBay Browse API) with price and link
-- Image and text search working online
+- Image and text search working end to end (was deployed on Railway)
 - Attribute extraction (colour, cut, length), product families and sub-families, style rules for outfits
 - Pre-computed attribute vectors: cold start brought down to about 16 s
 - eBay "marketplace account deletion" compliance implemented
@@ -51,14 +51,12 @@ uvicorn api:app --reload
 
 | Files | Role |
 |---|---|
-| `api.py`, `search.py`, `search_db.py` | API and search |
-| `encode.py`, `build_index.py`, `upload_index.py` | Embeddings and vector index |
-| `ingest_ebay.py`, `download_*.py`, `upload_images.py` | Catalogue ingestion |
-| `extraire_attributs.py`, `calculer_*.py`, `regles_couleur.py` | Attributes, families, colour rules |
-| `tenues.py`, `composer.py` | Outfit composition |
-| `evaluer.py`, `valider_*.py`, `tester_coherence.py` | Evaluation and checks |
-| `*.sql` | Database schema and indexes |
+| `api.py`, `attributs_requete.py`, `tenues.py`, `precharger.py` | API, search re-ranking, outfit logic, model preloading |
+| `scripts/` | Offline scripts: catalogue ingestion (eBay, Polyvore), embeddings and index, attribute extraction, evaluation and checks |
+| `sql/` | Database schema and indexes |
 | `web/` | Front end |
+
+Scripts are run from the repository root, e.g. `python -m scripts.evaluer`.
 
 More details (in French): [ABOUT.md](ABOUT.md) · Ideas: [IDEES.md](IDEES.md)
 
