@@ -1,7 +1,5 @@
 # DressMe — retrouver un vêtement à partir d'une image
 
-**Prototype en ligne :** https://dressme-production-58cd.up.railway.app
-
 Projet personnel d'Adam Safieddine, élève ingénieur à Télécom Paris.
 Démarré en septembre 2026.
 
@@ -45,13 +43,13 @@ l'extension pgvector, avec un index HNSW.
 | Base vectorielle | Supabase (PostgreSQL + pgvector, index HNSW) |
 | API | FastAPI |
 | Interface | HTML/CSS/JS, pensée mobile d'abord |
-| Hébergement | Railway (conteneur Docker), région européenne pour les données |
+| Hébergement | Conteneur Docker, déployé sur Railway (région européenne) pendant la phase de test |
 
 ## État actuel
 
 - Catalogue : ~30 000 produits, dont ~20 000 réellement achetables
   (via l'API eBay Browse) avec prix et lien d'achat
-- Recherche par image et par texte fonctionnelle, en ligne
+- Recherche par image et par texte fonctionnelle de bout en bout (déployée sur Railway pendant la phase de test)
 - Conformité eBay « suppression de compte utilisateur » implémentée
 - Candidatures en cours auprès de l'eBay Partner Network et d'Awin
 
